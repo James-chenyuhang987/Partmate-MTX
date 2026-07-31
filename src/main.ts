@@ -629,15 +629,35 @@ $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
   if (file) void scanImport(file);
 });
 
-/** 各引擎的经验识别时长（秒），进度条按它渐进填充 */
-const ENGINE_ESTIMATE_S: Record<string, number> = { audiveris: 30, homr: 180, oemer: 240, mock: 5 };
+/** 各引擎的初始预估（秒）——只在没有历史数据时使用 */
+const ENGINE_ESTIMATE_S: Record<string, number> = { audiveris: 20, homr: 180, oemer: 240, mock: 5 };
+
+/** 预估自学习：记最近 5 次实际耗时，取中位数（首次用查表值） */
+function loadEstimate(engine: string): number {
+  try {
+    const list = JSON.parse(localStorage.getItem(`partmate.omr-times.${engine}`) ?? '[]') as number[];
+    if (list.length > 0) {
+      const sorted = [...list].sort((a, b) => a - b);
+      return Math.max(3, Math.round(sorted[Math.floor(sorted.length / 2)]));
+    }
+  } catch { /* 掉回查表 */ }
+  return ENGINE_ESTIMATE_S[engine] ?? 60;
+}
+
+function recordScanDuration(engine: string, sec: number): void {
+  try {
+    const key = `partmate.omr-times.${engine}`;
+    const list = (JSON.parse(localStorage.getItem(key) ?? '[]') as number[]).concat(sec).slice(-5);
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch { /* 存不上就算了 */ }
+}
 
 async function scanImport(file: File): Promise<void> {
-  // 进度条 + 计时：OMR 无真实进度回报，按引擎预估时长填到 95%，完成跳满
+  // 进度条 + 计时：OMR 无真实进度回报，按（自学习的）预估时长填到 95%，完成跳满
   let estimateS = 60;
   try {
     const st = (await (await fetch('/api/omr/status')).json()) as { engine?: string };
-    estimateS = ENGINE_ESTIMATE_S[st.engine ?? ''] ?? 60;
+    estimateS = loadEstimate(st.engine ?? '');
   } catch { /* 用默认估计 */ }
 
   const bar = $('scan-bar');
@@ -662,6 +682,7 @@ async function scanImport(file: File): Promise<void> {
     }
     const ext = resp.headers.get('x-result-ext') ?? '.musicxml';
     const engine = resp.headers.get('x-engine') ?? '';
+    recordScanDuration(engine, (performance.now() - startedAt) / 1000); // 喂给下次的预估
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
     await loadScore(new File([blob], name), true);
