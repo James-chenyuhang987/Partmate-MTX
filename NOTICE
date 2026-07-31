@@ -1,0 +1,25 @@
+声伴 PartMate — third-party notices
+
+1. sing-attune (Apache License 2.0)
+   https://github.com/leonarduk/sing-attune
+   Files under src/vendor/sing-attune/ are vendored from the sing-attune
+   frontend and modified for this project. Modifications: import paths
+   flattened into one directory; localStorage key prefix renamed to
+   "partmate."; ScoreModel/PitchFrame types extracted into standalone
+   modules; the Python/WebSocket pitch backend was replaced by an
+   in-browser pitchy detector (src/pitch/mic-source.ts) and the backend
+   /score parse by a client-side OSMD walk (src/score/parser.ts).
+   License: http://www.apache.org/licenses/LICENSE-2.0
+
+2. FluidR3_GM soundfont, pre-rendered piano asset (CC BY 3.0)
+   File: public/soundfonts/FluidR3_GM/acoustic_grand_piano-mp3.js
+   Upstream project: https://github.com/gleitz/midi-js-soundfonts
+   Soundfont family: FluidR3_GM
+   License: Creative Commons Attribution 3.0 (CC BY 3.0)
+   https://creativecommons.org/licenses/by/3.0/us/
+
+3. OpenSheetMusicDisplay (BSD-3-Clause) — npm dependency
+   https://github.com/opensheetmusicdisplay/opensheetmusicdisplay
+
+4. pitchy (0BSD) — npm dependency
+   https://github.com/ianprime0509/pitchy

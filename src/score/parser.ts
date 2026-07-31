@@ -1,0 +1,107 @@
+/**
+ * Client-side MusicXML → ScoreModel extraction.
+ *
+ * sing-attune obtained its ScoreModel from a Python backend (/score endpoint).
+ * We replace that with a walk over OSMD's *semantic* model (osmd.Sheet) after
+ * load() — OSMD has already parsed the MusicXML (and unzipped .mxl), so we get
+ * beat-accurate timing for free and never touch raw XML.
+ *
+ * Note: we walk the semantic Sheet (SourceMeasures/VoiceEntries), NOT the
+ * graphical sheet — graphical positions are for pixels, not timing.
+ *
+ * Coordinate system: OSMD timestamps are in whole notes; ScoreModel beats are
+ * quarter-note beats, hence the *4 (unit conversion, not a 4/4 assumption).
+ */
+import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
+import type { NoteModel, ScoreModel, TempoMark } from '../vendor/sing-attune/score-model';
+
+/* OSMD's public typings don't cover every property we need (halfTone, NoteTie
+ * internals, LyricsEntries dictionary), so access is deliberately defensive —
+ * same style as the vendored click-seek.ts. */
+type AnyObj = Record<string, any>;
+
+function instrumentName(ins: AnyObj, index: number): string {
+  const name = typeof ins?.Name === 'string' ? ins.Name.trim() : '';
+  return name !== '' ? name : `Part ${index + 1}`;
+}
+
+function firstLyric(entry: AnyObj): string | null {
+  try {
+    const dict = entry?.LyricsEntries;
+    const values: AnyObj[] | undefined = dict?.values?.();
+    const text = values?.[0]?.Text;
+    return typeof text === 'string' && text !== '' ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
+  const sheet = osmd.Sheet as unknown as AnyObj;
+  if (!sheet) throw new Error('No sheet loaded');
+
+  const instruments: AnyObj[] = Array.isArray(sheet.Instruments) ? sheet.Instruments : [];
+  const parts = instruments.map(instrumentName);
+  const notes: NoteModel[] = [];
+
+  instruments.forEach((ins, i) => {
+    const partName = instrumentName(ins, i);
+    for (const voice of ins.Voices ?? []) {
+      for (const entry of voice.VoiceEntries ?? []) {
+        const container = entry?.ParentSourceStaffEntry?.VerticalContainerParent;
+        const measure = container?.ParentMeasure;
+        const absWhole: number =
+          container?.getAbsoluteTimestamp?.()?.RealValue ??
+          (measure?.AbsoluteTimestamp?.RealValue ?? 0) + (entry?.Timestamp?.RealValue ?? 0);
+
+        for (const note of entry?.Notes ?? []) {
+          if (!note?.Pitch || note.isRest?.()) continue;
+
+          // Tied notes: schedule only the tie's start note, with the summed duration.
+          const tie = note.NoteTie;
+          if (tie && tie.StartNote !== note) continue;
+          let durWhole: number = note.Length?.RealValue ?? 0;
+          if (tie && Array.isArray(tie.Notes) && tie.Notes.length > 1) {
+            durWhole = tie.Notes.reduce(
+              (sum: number, n: AnyObj) => sum + (n?.Length?.RealValue ?? 0),
+              0,
+            );
+          }
+          if (durWhole <= 0) continue;
+
+          notes.push({
+            midi: note.halfTone + 12, // OSMD halfTone 0 = C0 = MIDI 12
+            beat_start: absWhole * 4,
+            duration: durWhole * 4,
+            measure: measure?.MeasureNumber ?? 0,
+            part: partName,
+            lyric: firstLyric(entry),
+          });
+        }
+      }
+    }
+  });
+
+  notes.sort((a, b) => a.beat_start - b.beat_start || a.part.localeCompare(b.part));
+
+  // Tempo map: default start tempo, then one mark per in-score change.
+  const defaultBpm = Number(sheet.DefaultStartTempoInBpm);
+  const tempo_marks: TempoMark[] = [
+    { beat: 0, bpm: Number.isFinite(defaultBpm) && defaultBpm > 0 ? defaultBpm : 120 },
+  ];
+  for (const m of sheet.SourceMeasures ?? []) {
+    const bpm = Number(m?.TempoInBPM);
+    if (!Number.isFinite(bpm) || bpm <= 0) continue;
+    const beat = (m?.AbsoluteTimestamp?.RealValue ?? 0) * 4;
+    const last = tempo_marks[tempo_marks.length - 1];
+    if (bpm === last.bpm) continue;
+    if (beat <= last.beat) tempo_marks[tempo_marks.length - 1] = { beat: last.beat, bpm };
+    else tempo_marks.push({ beat, bpm });
+  }
+
+  const total_beats = notes.reduce((max, n) => Math.max(max, n.beat_start + n.duration), 0);
+  const title = typeof sheet.TitleString === 'string' ? sheet.TitleString : '';
+
+  // ponytail: time_signatures unused by playback/detection; fill when a feature needs it
+  return { title, parts, notes, tempo_marks, time_signatures: [], total_beats };
+}

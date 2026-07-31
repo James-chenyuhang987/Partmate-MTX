@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>声伴 PartMate</title>
+  </head>
+  <body>
+    <header>
+      <h1>声伴 PartMate</h1>
+      <p class="tagline">合唱团的分声部 AI 陪练 — Day-1 原型</p>
+    </header>
+
+    <section id="loader">
+      <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" />
+      <button id="sample-btn">加载示例曲目</button>
+      <span id="status"></span>
+    </section>
+
+    <section id="controls">
+      <label>我的声部
+        <select id="part-select"></select>
+      </label>
+      <button id="play-btn">▶ 播放</button>
+      <button id="pause-btn">⏸ 暂停</button>
+      <button id="stop-btn">⏹ 停止</button>
+      <label>速度 <span id="tempo-label">100%</span>
+        <input type="range" id="tempo" min="0.5" max="1.25" step="0.05" value="1" />
+      </label>
+      <button id="mic-btn">开始跟唱</button>
+      <label title="男声按记谱高八度演唱时自动归一（取距参考音最近的八度）">
+        <input type="checkbox" id="octave-norm" checked /> 八度归一
+      </label>
+    </section>
+
+    <section id="mixer-panel">
+      <h2>分声部混音台</h2>
+      <div id="mixer"></div>
+    </section>
+
+    <section id="live">
+      <span id="live-dot" data-color="grey"></span>
+      <span id="live-note">…</span>
+    </section>
+
+    <div id="score" title="点击任意小节即可定位播放"></div>
+
+    <section id="feedback">
+      <h2>乐句反馈</h2>
+      <ul id="phrases"></ul>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

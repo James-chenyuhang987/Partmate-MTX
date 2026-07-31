@@ -1,42 +1,7 @@
-# ---- Python ----
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-build/
+# ---- Node ----
+node_modules/
 dist/
-develop-eggs/
-downloads/
-eggs/
-.eggs/
-sdist/
-wheels/
-*.egg-info/
-*.egg
-.installed.cfg
-MANIFEST
-
-# Virtual environments
-.venv/
-venv/
-env/
-ENV/
-
-# Testing / coverage
-.pytest_cache/
-.tox/
-.nox/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-.hypothesis/
-.mypy_cache/
-.ruff_cache/
-.dmypy.json
-
-# Jupyter
-.ipynb_checkpoints/
+*.local
 
 # Env / secrets
 .env
