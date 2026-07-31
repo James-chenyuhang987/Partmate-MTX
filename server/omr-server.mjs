@@ -180,6 +180,8 @@ function suspectMeasures(xml) {
     let beatType = 4;
     for (const m of partMatch[0].matchAll(/<measure[^>]*number="([^"]*)"[\s\S]*?<\/measure>/g)) {
       const body = m[0];
+      // 弱起小节（implicit / 第 0 小节）本来就不满拍，不算异常
+      if (/^<measure[^>]*implicit="yes"/.test(body) || m[1] === '0') continue;
       const d = body.match(/<divisions>(\d+)<\/divisions>/);
       if (d) div = Number(d[1]);
       const b = body.match(/<beats>(\d+)<\/beats>/);
