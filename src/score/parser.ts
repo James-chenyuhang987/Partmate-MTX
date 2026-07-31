@@ -20,9 +20,23 @@ import type { NoteModel, ScoreModel, TempoMark } from '../vendor/sing-attune/sco
  * same style as the vendored click-seek.ts. */
 type AnyObj = Record<string, any>;
 
-export function instrumentName(ins: AnyObj, index: number): string {
+function rawInstrumentName(ins: AnyObj, index: number): string {
   const name = typeof ins?.Name === 'string' ? ins.Name.trim() : '';
   return name !== '' ? name : `Part ${index + 1}`;
+}
+
+/**
+ * 全部声部名（保证唯一）。OMR 识别的谱声部常常全叫 "Voice"，
+ * 而整个 app 按名字过滤声部——重名会让多个声部混成一个，必须去重。
+ */
+export function instrumentNames(instruments: AnyObj[]): string[] {
+  const seen = new Map<string, number>();
+  return instruments.map((ins, i) => {
+    const base = rawInstrumentName(ins, i);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base} ${count + 1}`;
+  });
 }
 
 function firstLyric(entry: AnyObj): string | null {
@@ -41,11 +55,11 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
   if (!sheet) throw new Error('No sheet loaded');
 
   const instruments: AnyObj[] = Array.isArray(sheet.Instruments) ? sheet.Instruments : [];
-  const parts = instruments.map(instrumentName);
+  const parts = instrumentNames(instruments);
   const notes: NoteModel[] = [];
 
   instruments.forEach((ins, i) => {
-    const partName = instrumentName(ins, i);
+    const partName = parts[i];
     for (const voice of ins.Voices ?? []) {
       for (const entry of voice.VoiceEntries ?? []) {
         const container = entry?.ParentSourceStaffEntry?.VerticalContainerParent;

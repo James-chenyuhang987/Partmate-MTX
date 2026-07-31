@@ -16,7 +16,7 @@
  */
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { promisify } from 'node:util';
@@ -34,9 +34,21 @@ async function which(cmd) {
   }
 }
 
+/** Audiveris 可执行文件：PATH 里的，或 macOS .app 内的。 */
+async function findAudiveris() {
+  if (await which('audiveris')) return 'audiveris';
+  const appBin = '/Applications/Audiveris.app/Contents/MacOS/Audiveris';
+  try {
+    await access(appBin);
+    return appBin;
+  } catch {
+    return null;
+  }
+}
+
 async function detectEngine() {
   if (process.env.OMR_CMD) return 'mock';
-  if (await which('audiveris')) return 'audiveris';
+  if (await findAudiveris()) return 'audiveris';
   if (await which('uvx')) return 'homr';
   if (await which('oemer')) return 'oemer';
   return null;
@@ -57,7 +69,8 @@ async function runEngine(engine, inputPath, outDir) {
     return;
   }
   if (engine === 'audiveris') {
-    await execFileP('audiveris', ['-batch', '-export', '-output', outDir, inputPath], { timeout: EXEC_TIMEOUT_MS });
+    const bin = await findAudiveris();
+    await execFileP(bin, ['-batch', '-export', '-output', outDir, inputPath], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
   // 图片引擎：PDF 先转首页 PNG（sips 只转第一页——多页请装 Audiveris）

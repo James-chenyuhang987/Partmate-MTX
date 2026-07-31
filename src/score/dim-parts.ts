@@ -8,7 +8,7 @@
  * 调用方需在重渲染后重新调用。
  */
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
-import { instrumentName } from './parser';
+import { instrumentNames } from './parser';
 
 type AnyObj = Record<string, any>;
 
@@ -32,11 +32,10 @@ export function dimOtherParts(osmd: OpenSheetMusicDisplay, partName: string): vo
 
   svg.querySelectorAll(`.${DIM_CLASS}`).forEach((el) => el.remove());
 
-  // instrument 对象 → 解析时的同一套声部名
+  // instrument 对象 → 解析时的同一套（去重后）声部名
   const instruments: AnyObj[] = anyOsmd.Sheet?.Instruments ?? [];
-  const nameOf = new Map<AnyObj, string>(
-    instruments.map((ins, i) => [ins, instrumentName(ins, i)]),
-  );
+  const names = instrumentNames(instruments);
+  const nameOf = new Map<AnyObj, string>(instruments.map((ins, i) => [ins, names[i]]));
 
   const scale = 10 * (anyOsmd.Zoom || 1); // 版刻单位 → SVG 用户坐标
   const measureList: AnyObj[][] = anyOsmd.GraphicSheet?.MeasureList ?? [];
