@@ -30,6 +30,8 @@ import {
   stopSessionRecording,
 } from './vendor/sing-attune/session-recording';
 import { renderReview } from './pitch/review-view';
+import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calibration';
+import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -178,20 +180,6 @@ function currentTempoMultiplier(): number {
   return Number($<HTMLInputElement>('tempo').value);
 }
 
-/** 预备拍咔哒声：短促方波，首拍重音（高五度）。 */
-function clickTone(at: number, accent: boolean): void {
-  const osc = ctx.createOscillator();
-  osc.type = 'square';
-  osc.frequency.value = accent ? 1568 : 1046; // G6 / C6
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.25, at);
-  gain.gain.exponentialRampToValueAtTime(0.001, at + 0.08);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(at);
-  osc.stop(at + 0.09);
-}
-
 function cancelCountIn(): void {
   if (countInTimer !== null) {
     clearTimeout(countInTimer);
@@ -210,7 +198,7 @@ async function play(): Promise<void> {
   const bpm = (model.tempo_marks[0]?.bpm ?? 120) * currentTempoMultiplier();
   const spbS = 60 / bpm;
   const t0 = ctx.currentTime + 0.1;
-  for (let i = 0; i < 4; i++) clickTone(t0 + i * spbS, i === 0);
+  for (let i = 0; i < 4; i++) clickTone(ctx, t0 + i * spbS, i === 0);
 
   engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
   applyMixerFromSliders(); // schedule() 重建了各声部 GainNode，滑杆值要重放
@@ -319,11 +307,15 @@ async function toggleMic(): Promise<void> {
     if (!engine.playing || !model) return null;
     // 预备拍期间不采样，免得哼唱声污染第一个音的判定
     if (ctx.currentTime < engine.startAudioTime) return null;
-    return beatToSeconds(engine.currentBeat, model.tempo_marks, 1) * 1000;
+    // 延迟补偿：mic 帧携带的是"环路延迟之前"的声音，把时间轴回拨
+    // （校准值为实际 ms，×倍速换算到 归一化=倍速1 的时间域）
+    return beatToSeconds(engine.currentBeat, model.tempo_marks, 1) * 1000
+      - loadCalibLatencyMs() * engine.tempoMultiplier;
   };
 
   await mic.start(ctx, getTimeMs, (frame) => {
-    const beat = engine.currentBeat;
+    // beat 从（已补偿的）frame.t 反解，而非 engine.currentBeat——单一时间源
+    const beat = model ? elapsedToBeat(frame.t, 0, model.tempo_marks) : 0;
     const expected = expectedNoteAtBeat(beat, partNotes);
     const useOctaveNorm = $<HTMLInputElement>('octave-norm').checked;
     const midi = expected && useOctaveNorm && frame.conf >= MIN_CONFIDENCE_FOR_DOT
@@ -408,3 +400,22 @@ $<HTMLInputElement>('tempo').addEventListener('input', () => {
   engine.setTempoMultiplier(m);
 });
 $('mic-btn').addEventListener('click', () => { void toggleMic(); });
+
+// ── 延迟校准 ──────────────────────────────────────────────────────────────────
+function showCalibStatus(): void {
+  const ms = loadCalibLatencyMs();
+  $('calib-status').textContent = ms > 0 ? `已校准：${ms}ms` : '未校准';
+}
+showCalibStatus();
+
+$('calib-btn').addEventListener('click', () => {
+  const btn = $<HTMLButtonElement>('calib-btn');
+  btn.disabled = true;
+  stop();
+  stopMic();
+  $('calib-status').textContent = '校准中…戴耳机，跟着咔哒声拍手（共 8 下）';
+  void runClapCalibration(ctx, (text) => { $('calib-status').textContent = text; })
+    .then((ms) => { $('calib-status').textContent = `完成！本设备延迟约 ${ms}ms，已保存`; })
+    .catch((err: unknown) => { $('calib-status').textContent = `校准失败：${err instanceof Error ? err.message : err}`; })
+    .finally(() => { btn.disabled = false; });
+});
