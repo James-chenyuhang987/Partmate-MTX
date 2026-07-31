@@ -31,6 +31,7 @@ import {
 } from './vendor/sing-attune/session-recording';
 import { renderReview } from './pitch/review-view';
 import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calibration';
+import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
 
@@ -48,6 +49,7 @@ let model: ScoreModel | null = null;
 let selectedPart = '';
 let partNotes: NoteModel[] = [];
 let tracker: PhraseSummaryTracker | null = null;
+let entryTracker: EntryTracker | null = null;
 const interpreter = new PitchInterpreter();
 const dotDebouncer = new ColorDebouncer();
 let rafId: number | null = null;
@@ -82,6 +84,8 @@ function startTakeRecording(): void {
     tempoMarks: model.tempo_marks,
     notes: partNotes,
   });
+  // 进入检测只在真唱时开——只听不唱不该刷"漏进"
+  entryTracker = new EntryTracker(partNotes, model.tempo_marks);
 }
 
 void soundfont.load(ctx).catch((err) => {
@@ -245,11 +249,16 @@ function stopMic(): void {
 }
 
 function stop(): void {
+  const lastT = engine.playing ? playbackSec() * 1000 : null;
   cancelCountIn();
   engine.stop();
   if (rafId !== null) cancelAnimationFrame(rafId);
   cursor?.stop();
   stopMic(); // 曲终自动停止（tick 里到尾会调 stop()），手动停止同样收麦
+  if (entryTracker && lastT !== null) {
+    entryTracker.finalize(lastT).forEach(renderEntryResult);
+  }
+  entryTracker = null;
   endTakeReview();
 }
 
@@ -362,8 +371,27 @@ async function toggleMic(): Promise<void> {
         renderPhraseSummary(summary);
       }
     }
+
+    // 进入检测（节奏维度；提案优先级 进入 > 节奏 > 音准）
+    if (entryTracker) {
+      entryTracker.pushFrame({ t: frame.t, midi, conf: frame.conf }).forEach(renderEntryResult);
+    }
   });
   btn.textContent = '停止跟唱';
+}
+
+function renderEntryResult(r: EntryResult): void {
+  const li = document.createElement('li');
+  const where = `第 ${r.note.measure} 小节 ${midiToNoteName(r.note.midi)}`;
+  const ms = r.deviationMs === null ? 0 : Math.abs(Math.round(r.deviationMs));
+  li.textContent = {
+    ok: `✓ 进入准确 ${where}（偏差 ${ms}ms）`,
+    early: `进入抢拍 ${where}（早了 ${ms}ms）`,
+    late: `进入滞后 ${where}（晚了 ${ms}ms）`,
+    missed: `漏进 ${where}（窗口内未检测到目标音）`,
+  }[r.verdict];
+  li.dataset.verdict = r.verdict;
+  $('phrases').prepend(li);
 }
 
 function renderPhraseSummary(summary: PhraseSummary): void {

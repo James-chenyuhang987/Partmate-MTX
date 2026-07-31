@@ -71,3 +71,6 @@ button:hover { background: #f0f0f0; }
 
 #phrases { list-style: none; padding: 0; margin: 0; font-size: 0.9rem; }
 #phrases li { padding: 0.25rem 0; border-bottom: 1px solid #eee; }
+#phrases li[data-verdict="ok"] { color: #2e7d32; }
+#phrases li[data-verdict="early"], #phrases li[data-verdict="late"] { color: #b26a00; }
+#phrases li[data-verdict="missed"] { color: #c62828; }
