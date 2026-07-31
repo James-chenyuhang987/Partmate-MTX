@@ -629,14 +629,26 @@ $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
   if (file) void scanImport(file);
 });
 
+/** 各引擎的经验识别时长（秒），进度条按它渐进填充 */
+const ENGINE_ESTIMATE_S: Record<string, number> = { audiveris: 30, homr: 180, oemer: 240, mock: 5 };
+
 async function scanImport(file: File): Promise<void> {
-  // 识别动画：转圈 + 逐秒计时（Audiveris 秒级、homr 分钟级，让用户看到活着）
-  $('scan-spinner').hidden = false;
+  // 进度条 + 计时：OMR 无真实进度回报，按引擎预估时长填到 95%，完成跳满
+  let estimateS = 60;
+  try {
+    const st = (await (await fetch('/api/omr/status')).json()) as { engine?: string };
+    estimateS = ENGINE_ESTIMATE_S[st.engine ?? ''] ?? 60;
+  } catch { /* 用默认估计 */ }
+
+  const bar = $('scan-bar');
+  $('scan-progress').hidden = false;
+  bar.style.width = '0%';
   const startedAt = performance.now();
   const timer = setInterval(() => {
-    const sec = Math.round((performance.now() - startedAt) / 1000);
-    $('status').textContent = `OMR 识别中（${file.name}）… ${sec}s`;
-  }, 1000);
+    const sec = (performance.now() - startedAt) / 1000;
+    bar.style.width = `${Math.min(95, (sec / estimateS) * 100).toFixed(1)}%`;
+    $('scan-time').textContent = `${Math.round(sec)}s / 预计约 ${estimateS}s`;
+  }, 250);
   $('status').textContent = `OMR 识别中（${file.name}）…`;
   try {
     const resp = await fetch('/api/omr', {
@@ -658,7 +670,11 @@ async function scanImport(file: File): Promise<void> {
     $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
   } finally {
     clearInterval(timer);
-    $('scan-spinner').hidden = true;
+    bar.style.width = '100%';
+    setTimeout(() => {
+      $('scan-progress').hidden = true;
+      bar.style.width = '0%';
+    }, 400); // 跳满停留一下再收
   }
 }
 

@@ -18,7 +18,10 @@
         扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
       </label>
       <button id="export-btn" hidden>导出 MusicXML</button>
-      <span id="scan-spinner" hidden></span>
+      <span id="scan-progress" hidden>
+        <span id="scan-bar-track"><span id="scan-bar"></span></span>
+        <span id="scan-time"></span>
+      </span>
       <span id="status"></span>
     </section>
     <p id="omr-banner" hidden>

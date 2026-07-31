@@ -71,17 +71,26 @@ button:hover { background: #f0f0f0; }
 
 #loop-status { color: #7a4dbe; font-size: 0.85rem; }
 
-#scan-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #7a4dbe;
-  border-top-color: transparent;
-  border-radius: 50%;
+/* 注意 [hidden] 要显式兜底：author 级 display 会压过 hidden 属性 */
+#scan-progress { display: inline-flex; align-items: center; gap: 0.4rem; }
+#scan-progress[hidden] { display: none; }
+#scan-bar-track {
+  width: 160px;
+  height: 8px;
+  background: #e8e2f3;
+  border-radius: 4px;
+  overflow: hidden;
   display: inline-block;
-  animation: scan-spin 0.8s linear infinite;
-  vertical-align: -2px;
 }
-@keyframes scan-spin { to { transform: rotate(360deg); } }
+#scan-bar {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #7a4dbe;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+#scan-time { font-size: 0.85rem; color: #7a4dbe; font-variant-numeric: tabular-nums; }
 
 .scan-label {
   padding: 0.35rem 0.8rem;
