@@ -66,6 +66,14 @@ async function runEngine(engine, inputPath, outDir) {
     img = join(outDir, 'page1.png');
     await execFileP('sips', ['-s', 'format', 'png', inputPath, '--out', img], { timeout: 60_000 });
   }
+  // 手机原图动辄 4000px+，识别不需要——缩到 2600px 内能把 CPU 推理提速数倍
+  // ponytail: 2600 是经验安全值，识别质量下降时首先调回原图试
+  const MAX_PX = 2600;
+  const { stdout: dims } = await execFileP('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', img], { timeout: 30_000 });
+  const px = [...dims.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
+  if (Math.max(...px, 0) > MAX_PX) {
+    await execFileP('sips', ['-Z', String(MAX_PX), img], { timeout: 60_000 });
+  }
   if (engine === 'homr') {
     // homr 把 .musicxml 输出在输入图片旁边；img 已在 outDir（PDF 转来的）
     // 或 work 根（原始图片）——findResult 扫的是整个 work 目录
