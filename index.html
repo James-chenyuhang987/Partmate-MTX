@@ -17,6 +17,18 @@
       <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
         扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
       </label>
+      <label class="scan-label" title="上传老师的范唱/示范录音，自动对齐到谱面：点谱即定位音频，可替代合成引导音">
+        上传范唱 <input type="file" id="demo-input" accept="audio/*" hidden />
+      </label>
+      <label id="demo-source-label" hidden>音源
+        <select id="demo-source">
+          <option value="demo">范唱音频</option>
+          <option value="synth">合成钢琴</option>
+        </select>
+      </label>
+      <label id="demo-offset-label" hidden title="对齐微调：正值 = 音频比谱面晚（秒）">微调
+        <input type="number" id="demo-offset" step="0.1" value="0" style="width:4.5em" />
+      </label>
       <button id="export-btn" hidden>导出 MusicXML</button>
       <span id="scan-progress" hidden>
         <span id="scan-bar-track"><span id="scan-bar"></span></span>

@@ -35,6 +35,7 @@ import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
 import { appendHistory, loadHistory, previousComparable } from './practice/history';
+import { DemoTrack } from './audio/demo-track';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -110,9 +111,29 @@ function clearLoop(): void {
   $('loop-clear-btn').hidden = true;
 }
 
+// ── 范唱音频（上传 + DTW 对齐，可替代合成引导音）─────────────────────────────
+let demoTrack: DemoTrack | null = null;
+/** 引导音源：合成钢琴 or 范唱音频 */
+let useDemoAudio = false;
+
+function demoActive(): boolean {
+  return useDemoAudio && demoTrack !== null && demoTrack.aligned;
+}
+
+/** 播放中？（两种音源统一） */
+function isPlaying(): boolean {
+  return demoActive() ? (demoTrack as DemoTrack).playing : engine.playing;
+}
+
+/** 当前 beat（两种音源统一；未播放时回落到 engine 的 cue 位置） */
+function liveBeat(): number {
+  if (demoActive() && (demoTrack as DemoTrack).playing) return (demoTrack as DemoTrack).currentBeat;
+  return engine.currentBeat;
+}
+
 /** 当前播放位置换算为"倍速=1"的秒数（实时图与录制共用的时间域）。 */
 function playbackSec(): number {
-  return model ? beatToSeconds(engine.currentBeat, model.tempo_marks, 1) : 0;
+  return model ? beatToSeconds(liveBeat(), model.tempo_marks, 1) : 0;
 }
 
 /** 渲染一次跟唱的完整复盘：统计行 + 卷帘 + 处方卡（可用合成帧调试）。 */
@@ -260,10 +281,19 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   w.__engine = engine;
   w.__debugReview = (frames: unknown) => renderTakeReview(frames as SessionFrame[], []);
   w.__partNotes = () => partNotes;
+  w.__model = () => model;
+  w.__demoTrack = () => demoTrack;
   w.__loadOmr = (url: string) => loadScore(url, true); // 模拟 OMR 导入路径
 
   buildMeasureMap(model);
   clearLoop();
+
+  // 换谱后旧范唱的对齐失效
+  demoTrack?.stop();
+  demoTrack = null;
+  useDemoAudio = false;
+  $('demo-source-label').hidden = true;
+  $('demo-offset-label').hidden = true;
 
   // 导出与 OMR 校对横幅
   if (typeof source === 'string') {
@@ -374,7 +404,7 @@ function cancelCountIn(): void {
 }
 
 async function play(): Promise<void> {
-  if (!model || !cursor || engine.playing || countInTimer !== null) return;
+  if (!model || !cursor || isPlaying() || countInTimer !== null) return;
   // 循环激活时，起点在区间外就从循环起点开始
   if (loopRegion && (engine.startBeat < loopRegion.from || engine.startBeat >= loopRegion.to)) {
     engine.seekToBeat(loopRegion.from);
@@ -382,6 +412,21 @@ async function play(): Promise<void> {
   // 先等 AudioContext 真正跑起来（autoplay 策略下首次点击时它是 suspended，
   // currentTime 冻结——预备拍和正拍必须挂在同一个活的音频时钟上才对得齐）。
   if (ctx.state === 'suspended') await ctx.resume();
+
+  tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
+  interpreter.reset();
+  dotDebouncer.reset();
+  $('phrases').innerHTML = '';
+  $('review').hidden = true;
+  if (mic.running) startTakeRecording();
+  cursor.osmd.cursor.show();
+
+  if (demoActive()) {
+    // 范唱模式：录音自带前奏，不加预备拍；engine 保持静默
+    (demoTrack as DemoTrack).play(engine.startBeat, currentTempoMultiplier());
+    tick();
+    return;
+  }
 
   // 预备拍：一小节 4 拍，速度与当前倍速一致；正拍 = t0 + 4*spb，
   // 通过 engine.play 的 startDelayS 挂到同一音频时钟，零漂移。
@@ -392,14 +437,7 @@ async function play(): Promise<void> {
 
   engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
   applyMixerFromSliders(); // schedule() 重建了各声部 GainNode，滑杆值要重放
-  tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
-  interpreter.reset();
-  dotDebouncer.reset();
-  $('phrases').innerHTML = '';
   engine.play(engine.startBeat, 0.1 + 4 * spbS);
-  cursor.osmd.cursor.show();
-  $('review').hidden = true;
-  if (mic.running) startTakeRecording();
   $('status').textContent = '预备拍…';
   countInTimer = setTimeout(() => {
     countInTimer = null;
@@ -409,20 +447,27 @@ async function play(): Promise<void> {
 }
 
 function tick(): void {
-  if (!engine.playing || !cursor) return;
+  if (!cursor) return;
+  if (!isPlaying()) {
+    // 范唱播完（audio.ended）也走正常收尾出复盘
+    if (demoActive() && (demoTrack as DemoTrack).audio.ended) stop();
+    return;
+  }
+  const beat = liveBeat();
   // 小节循环：到终点跳回起点
-  if (loopRegion && engine.currentBeat >= loopRegion.to) {
-    engine.seekToBeat(loopRegion.from);
+  if (loopRegion && beat >= loopRegion.to) {
+    if (demoActive()) (demoTrack as DemoTrack).seekToBeat(loopRegion.from);
+    else engine.seekToBeat(loopRegion.from);
     cursor.seekToBeat(loopRegion.from);
     rafId = requestAnimationFrame(tick);
     return;
   }
   // 曲终自动停（engine 本身不会自停），顺带触发复盘
-  if (model && engine.currentBeat >= model.total_beats + 4) {
+  if (model && beat >= model.total_beats + 4) {
     stop();
     return;
   }
-  cursor.seekToBeat(engine.currentBeat);
+  cursor.seekToBeat(beat);
   if (mic.running) liveGraph?.tick(playbackSec()); // 只听不唱时不滚动
   rafId = requestAnimationFrame(tick);
 }
@@ -430,6 +475,11 @@ function tick(): void {
 function pause(): void {
   cancelCountIn();
   engine.pause();
+  if (demoActive()) {
+    // 暂停位置回写 engine 的 cue，恢复播放从这里继续
+    engine.seekToBeat((demoTrack as DemoTrack).currentBeat);
+    (demoTrack as DemoTrack).pause();
+  }
   if (rafId !== null) cancelAnimationFrame(rafId);
 }
 
@@ -442,9 +492,10 @@ function stopMic(): void {
 }
 
 function stop(): void {
-  const lastT = engine.playing ? playbackSec() * 1000 : null;
+  const lastT = isPlaying() ? playbackSec() * 1000 : null;
   cancelCountIn();
   engine.stop();
+  demoTrack?.stop();
   if (rafId !== null) cancelAnimationFrame(rafId);
   cursor?.stop();
   stopMic(); // 曲终自动停止（tick 里到尾会调 stop()），手动停止同样收麦
@@ -490,6 +541,7 @@ $('score').addEventListener('click', (event) => {
 
   const beat = boundary.startBeat;
   engine.seekToBeat(beat);
+  if (demoActive()) (demoTrack as DemoTrack).seekToBeat(beat); // 点谱定位到范唱对应时刻
   cursor.osmd.cursor.show();
   cursor.seekToBeat(beat);
   $('status').textContent = `定位到第 ${beatToMeasure(beat)} 小节`;
@@ -520,13 +572,14 @@ async function toggleMic(): Promise<void> {
   // t 域：把 currentBeat 反解为"倍速=1 时的播放毫秒"，这样 tracker 内部的
   // elapsedToBeat 在任何变速下都还原出同一个 beat。
   const getTimeMs = (): number | null => {
-    if (!engine.playing || !model) return null;
-    // 预备拍期间不采样，免得哼唱声污染第一个音的判定
-    if (ctx.currentTime < engine.startAudioTime) return null;
+    if (!isPlaying() || !model) return null;
+    // 预备拍期间不采样（合成模式才有预备拍），免得哼唱声污染第一个音的判定
+    if (!demoActive() && ctx.currentTime < engine.startAudioTime) return null;
     // 延迟补偿：mic 帧携带的是"环路延迟之前"的声音，把时间轴回拨
     // （校准值为实际 ms，×倍速换算到 归一化=倍速1 的时间域）
-    return beatToSeconds(engine.currentBeat, model.tempo_marks, 1) * 1000
-      - loadCalibLatencyMs() * engine.tempoMultiplier;
+    const rate = demoActive() ? (demoTrack as DemoTrack).audio.playbackRate : engine.tempoMultiplier;
+    return beatToSeconds(liveBeat(), model.tempo_marks, 1) * 1000
+      - loadCalibLatencyMs() * rate;
   };
 
   await mic.start(ctx, getTimeMs, (frame) => {
@@ -706,6 +759,47 @@ async function scanImport(file: File): Promise<void> {
   }
 }
 
+// ── 范唱音频上传/切换 ─────────────────────────────────────────────────────────
+$<HTMLInputElement>('demo-input').addEventListener('change', (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
+  if (file) void loadDemoAudio(file);
+});
+
+async function loadDemoAudio(file: File): Promise<void> {
+  if (!model) {
+    $('status').textContent = '请先加载谱子，再上传范唱';
+    return;
+  }
+  stop();
+  if (ctx.state === 'suspended') void ctx.resume();
+  $('status').textContent = `范唱对齐中（${file.name}）…约几秒`;
+  try {
+    const track = new DemoTrack();
+    await track.load(file);
+    await track.align(file, model, model.notes, ctx);
+    demoTrack = track;
+    useDemoAudio = true;
+    $('demo-source-label').hidden = false;
+    $('demo-offset-label').hidden = false;
+    $<HTMLSelectElement>('demo-source').value = 'demo';
+    $<HTMLInputElement>('demo-offset').value = '0';
+    $('status').textContent = `范唱已对齐（${file.name}）——点谱面任意小节即可定位到音频对应位置`;
+  } catch (err) {
+    demoTrack = null;
+    useDemoAudio = false;
+    $('status').textContent = `范唱对齐失败：${err instanceof Error ? err.message : err}`;
+  }
+}
+
+$('demo-source').addEventListener('change', (e) => {
+  useDemoAudio = (e.target as HTMLSelectElement).value === 'demo';
+  stop();
+});
+$<HTMLInputElement>('demo-offset').addEventListener('input', (e) => {
+  if (demoTrack) demoTrack.offsetS = Number((e.target as HTMLInputElement).value) || 0;
+});
+
 $('export-btn').addEventListener('click', () => {
   if (!loadedSource) return;
   const url = URL.createObjectURL(loadedSource.blob);
@@ -726,6 +820,7 @@ $<HTMLInputElement>('tempo').addEventListener('input', () => {
   const m = currentTempoMultiplier();
   $('tempo-label').textContent = `${Math.round(m * 100)}%`;
   engine.setTempoMultiplier(m);
+  if (demoTrack) demoTrack.audio.playbackRate = m; // 范唱变速不变调
 });
 $('mic-btn').addEventListener('click', () => { void toggleMic(); });
 $('loop-clear-btn').addEventListener('click', clearLoop);
