@@ -72,18 +72,26 @@ async function pdfFirstPageToPng(pdfPath, outPng) {
   }
 }
 
-async function downscaleInPlace(imgPath, maxPx) {
+/**
+ * 尺寸归一：过大缩小（引擎像素上限/速度），过小放大——
+ * 微信/QQ 压缩图的谱线间距常只有几像素，Audiveris 直接判 sheet invalid，
+ * 插值放大虽不增加细节，但能把 interline 抬进可识别区间。
+ */
+async function normalizeSize(imgPath, targetPx, minPx) {
   if (IS_MAC) {
     const { stdout } = await execFileP('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', imgPath], { timeout: 30_000 });
-    const px = [...stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
-    if (Math.max(...px, 0) > maxPx) {
-      await execFileP('sips', ['-Z', String(maxPx), imgPath], { timeout: 60_000 });
+    const px = Math.max(...[...stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1])), 0);
+    if (px > targetPx || (px > 0 && px < minPx)) {
+      await execFileP('sips', ['-Z', String(targetPx), imgPath], { timeout: 60_000 });
     }
     return;
   }
-  // Linux：有 ImageMagick 就缩（'>' 表示只缩不放大），没有就跳过（只影响速度不影响正确性）
   if (await which('convert')) {
-    await execFileP('convert', [imgPath, '-resize', `${maxPx}x${maxPx}>`, imgPath], { timeout: 60_000 });
+    const { stdout } = await execFileP('identify', ['-format', '%w %h', imgPath], { timeout: 30_000 });
+    const px = Math.max(...stdout.trim().split(/\s+/).map(Number), 0);
+    if (px > targetPx || (px > 0 && px < minPx)) {
+      await execFileP('convert', [imgPath, '-resize', `${targetPx}x${targetPx}`, imgPath], { timeout: 60_000 });
+    }
   }
 }
 
@@ -143,8 +151,23 @@ async function prepareInput(engine, inputPath, outDir) {
     img = join(outDir, 'page1.png'); // 首页 only——多页请装 Audiveris
     await pdfFirstPageToPng(inputPath, img);
   }
-  await downscaleInPlace(img, 2600);
+  await normalizeSize(img, 2600, 1600);
   return img;
+}
+
+/** 把引擎输出里的已知失败模式翻译成用户能行动的中文。 */
+function friendlyEngineError(err) {
+  const log = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}\n${err?.message ?? ''}`;
+  if (/too low interline|resolution is too low/i.test(log)) {
+    return '图片分辨率太低：请上传原图（微信/QQ 发送会压缩，试试"原图"选项），或凑近拍清晰些';
+  }
+  if (/Too large image/i.test(log)) {
+    return '图片过大，请裁剪掉谱面以外的部分再试';
+  }
+  if (/invalid|Sheet ignored/i.test(log)) {
+    return '未能在图片中识别出五线谱：请确认是印刷五线谱、拍摄端正、光照均匀（不支持简谱）';
+  }
+  return null;
 }
 
 async function runEngine(engine, inputPath, outDir) {
@@ -210,28 +233,42 @@ const server = createServer(async (req, res) => {
       const filename = decodeURIComponent(req.headers['x-filename'] ?? 'input.png');
       const safeExt = extname(filename).toLowerCase() || '.png';
       const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
-      const inputPath = join(work, `input${safeExt}`);
-      await writeFile(inputPath, await readBody(req));
+      try {
+        const inputPath = join(work, `input${safeExt}`);
+        await writeFile(inputPath, await readBody(req));
 
-      const outDir = join(work, 'out');
-      await execFileP('mkdir', ['-p', outDir]);
-      await runEngine(engine, inputPath, outDir);
+        const outDir = join(work, 'out');
+        await execFileP('mkdir', ['-p', outDir]);
+        try {
+          await runEngine(engine, inputPath, outDir);
+        } catch (err) {
+          const friendly = friendlyEngineError(err);
+          if (friendly) {
+            res.writeHead(422, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ error: friendly }));
+            return;
+          }
+          throw err;
+        }
 
-      // 扫整个工作目录：audiveris/oemer 出在 outDir，homr 出在输入旁边
-      const resultPath = await findResult(work);
-      if (!resultPath) {
-        res.writeHead(422, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷谱` }));
+        // 扫整个工作目录：audiveris/oemer 出在 outDir，homr 出在输入旁边
+        const resultPath = await findResult(work);
+        if (!resultPath) {
+          res.writeHead(422, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷五线谱` }));
+          return;
+        }
+        const data = await readFile(resultPath);
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'x-result-ext': extname(resultPath).toLowerCase(),
+          'x-engine': engine,
+        });
+        res.end(data);
         return;
+      } finally {
+        void execFileP('rm', ['-rf', work]).catch(() => {}); // 别让 /tmp 越积越多
       }
-      const data = await readFile(resultPath);
-      res.writeHead(200, {
-        'content-type': 'application/octet-stream',
-        'x-result-ext': extname(resultPath).toLowerCase(),
-        'x-engine': engine,
-      });
-      res.end(data);
-      return;
     }
     if (DIST_DIR && req.method === 'GET' && !req.url?.startsWith('/api')) {
       await serveStatic(req, res);
