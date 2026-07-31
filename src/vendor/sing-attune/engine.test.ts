@@ -286,7 +286,7 @@ describe('PlaybackEngine latency compensation', () => {
       }
     }
 
-    window.localStorage.setItem('sing-attune.preflight.latencyMs', '200');
+    window.localStorage.setItem('partmate.preflight.latencyMs', '200');
     const ctx = new FakeAudioContext();
     const engine = new PlaybackEngine(
       ctx as unknown as AudioContext,
@@ -302,11 +302,11 @@ describe('PlaybackEngine latency compensation', () => {
 
     engine.stop();
     ctx.currentTime = 200;
-    window.localStorage.setItem('sing-attune.preflight.latencyMs', '-100');
+    window.localStorage.setItem('partmate.preflight.latencyMs', '-100');
     engine.play(0);
     expect(starts[1]).toBeCloseTo(200.005, 6);
 
-    window.localStorage.removeItem('sing-attune.preflight.latencyMs');
+    window.localStorage.removeItem('partmate.preflight.latencyMs');
   });
 });
 

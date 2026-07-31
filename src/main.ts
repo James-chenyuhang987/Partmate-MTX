@@ -19,6 +19,7 @@ import { expectedNoteAtBeat, MIN_CONFIDENCE_FOR_DOT } from './vendor/sing-attune
 import { midiToNoteName } from './vendor/sing-attune/note-name';
 import type { NoteModel, ScoreModel } from './vendor/sing-attune/score-model';
 import type { ScoreCursor as ScoreCursorType } from './vendor/sing-attune/cursor';
+import { ColorDebouncer } from './pitch/color-debounce';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -36,7 +37,10 @@ let selectedPart = '';
 let partNotes: NoteModel[] = [];
 let tracker: PhraseSummaryTracker | null = null;
 const interpreter = new PitchInterpreter();
+const dotDebouncer = new ColorDebouncer();
 let rafId: number | null = null;
+let countInTimer: ReturnType<typeof setTimeout> | null = null;
+let lastReadoutMs = 0;
 
 void soundfont.load(ctx).catch((err) => {
   console.warn('Soundfont unavailable — engine falls back to synth tones', err);
@@ -108,15 +112,52 @@ function currentTempoMultiplier(): number {
   return Number($<HTMLInputElement>('tempo').value);
 }
 
+/** 预备拍咔哒声：短促方波，首拍重音（高五度）。 */
+function clickTone(at: number, accent: boolean): void {
+  const osc = ctx.createOscillator();
+  osc.type = 'square';
+  osc.frequency.value = accent ? 1568 : 1046; // G6 / C6
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.25, at);
+  gain.gain.exponentialRampToValueAtTime(0.001, at + 0.08);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + 0.09);
+}
+
+function cancelCountIn(): void {
+  if (countInTimer !== null) {
+    clearTimeout(countInTimer);
+    countInTimer = null;
+  }
+}
+
 function play(): void {
-  if (!model || !cursor) return;
-  engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
-  tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
-  interpreter.reset();
-  $('phrases').innerHTML = '';
-  engine.play(engine.startBeat);
-  cursor.osmd.cursor.show();
-  tick();
+  if (!model || !cursor || engine.playing || countInTimer !== null) return;
+  if (ctx.state === 'suspended') void ctx.resume();
+
+  // 预备拍：一小节 4 拍，速度与当前倍速一致。engine.play() 自带 0.1s 调度
+  // 偏移（SCHEDULE_OFFSET_S），与首拍 t0 的 0.1s 对齐，正拍无缝衔接。
+  const bpm = (model.tempo_marks[0]?.bpm ?? 120) * currentTempoMultiplier();
+  const spbS = 60 / bpm;
+  const t0 = ctx.currentTime + 0.1;
+  for (let i = 0; i < 4; i++) clickTone(t0 + i * spbS, i === 0);
+  $('status').textContent = '预备拍…';
+
+  countInTimer = setTimeout(() => {
+    countInTimer = null;
+    if (!model || !cursor) return;
+    engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
+    tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
+    interpreter.reset();
+    dotDebouncer.reset();
+    $('phrases').innerHTML = '';
+    engine.play(engine.startBeat);
+    cursor.osmd.cursor.show();
+    $('status').textContent = '';
+    tick();
+  }, 4 * spbS * 1000);
 }
 
 function tick(): void {
@@ -126,11 +167,13 @@ function tick(): void {
 }
 
 function pause(): void {
+  cancelCountIn();
   engine.pause();
   if (rafId !== null) cancelAnimationFrame(rafId);
 }
 
 function stop(): void {
+  cancelCountIn();
   engine.stop();
   if (rafId !== null) cancelAnimationFrame(rafId);
   cursor?.stop();
@@ -146,7 +189,10 @@ $('score').addEventListener('click', (event) => {
   point.x = event.clientX;
   point.y = event.clientY;
   const local = point.matrixTransform(ctm.inverse());
-  const beat = beatFromClick(extractMeasureHitZones(renderer.osmd), local.x, local.y);
+  // OSMD 渲染的 SVG 用户坐标 = 版刻单位 × unitInPixels(10) × Zoom；
+  // 而 hit zones 的 boundingBox 用的是版刻单位，这里除回去。
+  const scale = 10 * (renderer.osmd.Zoom || 1);
+  const beat = beatFromClick(extractMeasureHitZones(renderer.osmd), local.x / scale, local.y / scale);
   if (beat === null) return;
   engine.seekToBeat(beat);
   cursor.seekToBeat(beat);
@@ -182,9 +228,10 @@ async function toggleMic(): Promise<void> {
       ? octaveNormalize(frame.midi, expected.midi)
       : frame.midi;
 
-    // Live dot
+    // Live dot：颜色经 3 帧去抖，文字限频 150ms，消除逐帧闪跳
     const dot = $('live-dot');
     const readout = $('live-note');
+    const throttleOk = performance.now() - lastReadoutMs >= 150;
     if (expected) {
       const out = interpreter.processFrame({
         t: frame.t,
@@ -194,14 +241,20 @@ async function toggleMic(): Promise<void> {
         expectedNoteKey: noteKey(expected.beat_start, expected.midi, expected.part),
         confidenceThreshold: MIN_CONFIDENCE_FOR_DOT,
       });
-      dot.dataset.color = out.color;
-      const cents = Math.round((out.filteredMidi - expected.midi) * 100);
-      readout.textContent = frame.conf >= MIN_CONFIDENCE_FOR_DOT
-        ? `唱 ${midiToNoteName(out.filteredMidi)} / 应唱 ${midiToNoteName(expected.midi)} (${cents >= 0 ? '+' : ''}${cents} 音分)`
-        : '…';
+      dot.dataset.color = dotDebouncer.push(out.color);
+      if (throttleOk) {
+        lastReadoutMs = performance.now();
+        const cents = Math.round((out.filteredMidi - expected.midi) * 100);
+        readout.textContent = frame.conf >= MIN_CONFIDENCE_FOR_DOT
+          ? `唱 ${midiToNoteName(out.filteredMidi)} / 应唱 ${midiToNoteName(expected.midi)} (${cents >= 0 ? '+' : ''}${cents} 音分)`
+          : '…';
+      }
     } else {
-      dot.dataset.color = 'grey';
-      readout.textContent = frame.conf >= MIN_CONFIDENCE_FOR_DOT ? midiToNoteName(midi) : '…';
+      dot.dataset.color = dotDebouncer.push('grey');
+      if (throttleOk) {
+        lastReadoutMs = performance.now();
+        readout.textContent = frame.conf >= MIN_CONFIDENCE_FOR_DOT ? midiToNoteName(midi) : '…';
+      }
     }
 
     // 乐句级汇总
