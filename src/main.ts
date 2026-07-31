@@ -630,7 +630,14 @@ $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
 });
 
 async function scanImport(file: File): Promise<void> {
-  $('status').textContent = `OMR 识别中（${file.name}）…拍照谱可能需要几分钟`;
+  // 识别动画：转圈 + 逐秒计时（Audiveris 秒级、homr 分钟级，让用户看到活着）
+  $('scan-spinner').hidden = false;
+  const startedAt = performance.now();
+  const timer = setInterval(() => {
+    const sec = Math.round((performance.now() - startedAt) / 1000);
+    $('status').textContent = `OMR 识别中（${file.name}）… ${sec}s`;
+  }, 1000);
+  $('status').textContent = `OMR 识别中（${file.name}）…`;
   try {
     const resp = await fetch('/api/omr', {
       method: 'POST',
@@ -649,6 +656,9 @@ async function scanImport(file: File): Promise<void> {
     $('status').textContent = `OMR（${engine}）识别完成——请校对后再用于检测`;
   } catch (err) {
     $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
+  } finally {
+    clearInterval(timer);
+    $('scan-spinner').hidden = true;
   }
 }
 

@@ -71,6 +71,18 @@ button:hover { background: #f0f0f0; }
 
 #loop-status { color: #7a4dbe; font-size: 0.85rem; }
 
+#scan-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #7a4dbe;
+  border-top-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  animation: scan-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes scan-spin { to { transform: rotate(360deg); } }
+
 .scan-label {
   padding: 0.35rem 0.8rem;
   border: 1px dashed #999;
