@@ -28,9 +28,18 @@
         <input type="range" id="tempo" min="0.5" max="1.25" step="0.05" value="1" />
       </label>
       <button id="mic-btn">开始跟唱</button>
+      <label title="全引导→弱引导→无引导（复测）：逐档撤掉自己声部的引导音">引导
+        <select id="guide-level">
+          <option value="full" selected>全引导</option>
+          <option value="weak">弱引导</option>
+          <option value="none">无引导（复测）</option>
+        </select>
+      </label>
       <label title="男声按记谱高八度演唱时自动归一（取距参考音最近的八度）">
         <input type="checkbox" id="octave-norm" checked /> 八度归一
       </label>
+      <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
+      <button id="loop-clear-btn" hidden>取消循环</button>
       <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
       <span id="calib-status"></span>
     </section>
@@ -51,6 +60,7 @@
       <div id="review-scroll">
         <canvas id="review-canvas"></canvas>
       </div>
+      <div id="prescriptions"></div>
     </section>
 
     <div id="score" title="点击任意小节即可定位播放"></div>

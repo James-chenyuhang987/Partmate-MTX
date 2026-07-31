@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { buildPrescriptions, retestPassed, MAX_PRESCRIPTIONS } from './prescriptions';
+import type { EntryResult } from '../pitch/entry-tracker';
+import type { NoteModel } from '../vendor/sing-attune/score-model';
+
+function note(measure: number): NoteModel {
+  return { part: 'Alto', beat_start: (measure - 1) * 4, duration: 1, midi: 65, measure, lyric: null };
+}
+
+function entry(measure: number, verdict: EntryResult['verdict']): EntryResult {
+  return { note: note(measure), expectedMs: 0, actualMs: null, deviationMs: verdict === 'ok' ? 0 : 300, verdict };
+}
+
+describe('buildPrescriptions', () => {
+  it('perfect take yields no prescriptions', () => {
+    expect(buildPrescriptions({
+      entries: [entry(1, 'ok')], biasSpans: [], within50Pct: 95, worstMeasure: 3,
+    })).toEqual([]);
+  });
+
+  it('entry problem produces count-in practice from previous measure', () => {
+    const rx = buildPrescriptions({
+      entries: [entry(3, 'late')], biasSpans: [], within50Pct: 95, worstMeasure: null,
+    });
+    expect(rx).toHaveLength(1);
+    expect(rx[0]).toMatchObject({ title: '进入预备练习', fromMeasure: 2, toMeasure: 3, guideLevel: 'full' });
+  });
+
+  it('bias span produces adversarial practice raising the pulling part', () => {
+    const rx = buildPrescriptions({
+      entries: [], biasSpans: [{ part: 'Soprano', fromMeasure: 2, toMeasure: 3, noteCount: 2 }],
+      within50Pct: 95, worstMeasure: null,
+    });
+    expect(rx[0]).toMatchObject({ title: '对抗练习', raisePart: 'Soprano', guideLevel: 'weak', fromMeasure: 2, toMeasure: 3 });
+  });
+
+  it('weak pitch adds slow-loop unless measure already covered', () => {
+    const covered = buildPrescriptions({
+      entries: [entry(3, 'missed')], biasSpans: [], within50Pct: 60, worstMeasure: 3,
+    });
+    expect(covered.filter((p) => p.title === '降速巩固')).toHaveLength(0); // 第3小节已被进入处方覆盖
+
+    const uncovered = buildPrescriptions({
+      entries: [], biasSpans: [], within50Pct: 60, worstMeasure: 4,
+    });
+    expect(uncovered[0]).toMatchObject({ title: '降速巩固', fromMeasure: 4, tempoMultiplier: 0.7 });
+  });
+
+  it('priority is entry > bias > pitch, capped at 3', () => {
+    const rx = buildPrescriptions({
+      entries: [entry(1, 'missed'), entry(2, 'early'), entry(5, 'late')],
+      biasSpans: [{ part: 'Soprano', fromMeasure: 7, toMeasure: 8, noteCount: 2 }],
+      within50Pct: 50, worstMeasure: 9,
+    });
+    expect(rx).toHaveLength(MAX_PRESCRIPTIONS);
+    expect(rx.every((p) => p.title === '进入预备练习')).toBe(true);
+  });
+});
+
+describe('retestPassed', () => {
+  it('passes at 70%', () => {
+    expect(retestPassed(70)).toBe(true);
+    expect(retestPassed(69.5)).toBe(false);
+  });
+});

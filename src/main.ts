@@ -33,6 +33,8 @@ import { renderReview } from './pitch/review-view';
 import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calibration';
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
+import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
+import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
 
@@ -58,29 +60,132 @@ let countInTimer: ReturnType<typeof setTimeout> | null = null;
 let lastReadoutMs = 0;
 let liveGraph: PitchGraphCanvas | null = null;
 
+// 练习闭环状态
+let loopRegion: { from: number; to: number } | null = null; // beat 区间 [from, to)
+let pendingLoopStartBeat: number | null = null; // shift+点击设起点后待终点
+let measureStarts = new Map<number, number>(); // 小节号 → 起始 beat（任意拍号通用）
+let guideLevel: GuideLevel = 'full';
+let activeRaisePart: string | null = null; // 对抗练习中调高的干扰声部
+let takeEntries: EntryResult[] = []; // 本次跟唱的进入判定（供处方路由）
+let takeGuideLevel: GuideLevel = 'full'; // 本次跟唱的引导档（判无引导复测）
+
 setSessionRecordingEnabled(true);
+
+// ── 小节 ↔ beat（从解析出的音符推小节起点，不假设拍号）─────────────────────────
+function buildMeasureMap(m: ScoreModel): void {
+  measureStarts = new Map();
+  for (const n of m.notes) {
+    const cur = measureStarts.get(n.measure);
+    if (cur === undefined || n.beat_start < cur) measureStarts.set(n.measure, n.beat_start);
+  }
+}
+
+function measureRangeToBeats(fromMeasure: number, toMeasure: number): { from: number; to: number } {
+  const from = measureStarts.get(fromMeasure) ?? 0;
+  const to = measureStarts.get(toMeasure + 1) ?? model?.total_beats ?? from + 4;
+  return { from, to };
+}
+
+function beatToMeasure(beat: number): number {
+  let best = 1;
+  for (const [measure, start] of measureStarts) {
+    if (start <= beat && (measureStarts.get(best) ?? 0) <= start) best = measure;
+  }
+  return best;
+}
+
+// ── 小节循环 ──────────────────────────────────────────────────────────────────
+function setLoopBeats(from: number, to: number): void {
+  loopRegion = from < to ? { from, to } : { from: to, to: from };
+  $('loop-status').textContent =
+    `循环：第 ${beatToMeasure(loopRegion.from)}–${beatToMeasure(Math.max(loopRegion.from, loopRegion.to - 0.01))} 小节`;
+  $('loop-clear-btn').hidden = false;
+}
+
+function clearLoop(): void {
+  loopRegion = null;
+  pendingLoopStartBeat = null;
+  $('loop-status').textContent = '';
+  $('loop-clear-btn').hidden = true;
+}
 
 /** 当前播放位置换算为"倍速=1"的秒数（实时图与录制共用的时间域）。 */
 function playbackSec(): number {
   return model ? beatToSeconds(engine.currentBeat, model.tempo_marks, 1) : 0;
 }
 
-/** 结束录制；帧数够就渲染 K歌式复盘。 */
-function endTakeReview(): void {
-  const session = stopSessionRecording();
-  if (!session || session.frames.length < 10) return;
-  const stats = sessionStats(session);
+/** 渲染一次跟唱的完整复盘：统计行 + 卷帘 + 处方卡（可用合成帧调试）。 */
+function renderTakeReview(frames: SessionFrame[], entries: EntryResult[]): void {
+  if (frames.length < 10) return;
+  const stats = sessionStats({ frames });
   // 偏向声部诊断（核心差异化：被谁带跑）
-  const biasSpans = model ? analyzeBias(session.frames, partNotes, model.notes, selectedPart) : [];
+  const biasSpans = model ? analyzeBias(frames, partNotes, model.notes, selectedPart) : [];
   const biasText = biasSpans
     .map((s) => `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑（${s.noteCount} 个音）`)
     .join('；');
+  // 无引导复测：本次以"无引导"档演唱即视为复测
+  const retestText = takeGuideLevel === 'none'
+    ? `无引导复测：${retestPassed(stats.within50Pct) ? '✅ 通过' : '❌ 未通过'} · `
+    : '';
   $('review-stats').textContent =
-    `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
+    retestText
+    + `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
     + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
     + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
-  renderReview($<HTMLCanvasElement>('review-canvas'), session.frames, partNotes);
+  renderReview($<HTMLCanvasElement>('review-canvas'), frames, partNotes);
+
+  renderPrescriptions(buildPrescriptions({
+    entries,
+    biasSpans,
+    within50Pct: stats.within50Pct,
+    worstMeasure: stats.worstMeasure,
+  }));
+}
+
+/** 结束录制；帧数够就渲染复盘。 */
+function endTakeReview(): void {
+  const session = stopSessionRecording();
+  if (!session) return;
+  renderTakeReview(session.frames, takeEntries);
+}
+
+// ── 处方卡 ────────────────────────────────────────────────────────────────────
+function renderPrescriptions(list: Prescription[]): void {
+  const box = $('prescriptions');
+  box.innerHTML = '';
+  if (list.length === 0) return;
+  const heading = document.createElement('h3');
+  heading.textContent = '处方练习';
+  box.append(heading);
+  for (const rx of list) {
+    const card = document.createElement('div');
+    card.className = 'rx-card';
+    const title = document.createElement('b');
+    title.textContent = rx.title;
+    const reason = document.createElement('p');
+    reason.textContent = rx.reason;
+    const btn = document.createElement('button');
+    btn.textContent = `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度）`;
+    btn.addEventListener('click', () => startPrescription(rx));
+    card.append(title, reason, btn);
+    box.append(card);
+  }
+}
+
+function startPrescription(rx: Prescription): void {
+  stop();
+  const range = measureRangeToBeats(rx.fromMeasure, rx.toMeasure);
+  setLoopBeats(range.from, range.to);
+  const tempoSlider = $<HTMLInputElement>('tempo');
+  tempoSlider.value = String(rx.tempoMultiplier);
+  tempoSlider.dispatchEvent(new Event('input'));
+  $<HTMLSelectElement>('guide-level').value = rx.guideLevel;
+  guideLevel = rx.guideLevel;
+  activeRaisePart = rx.raisePart ?? null;
+  applyMixerDefaults();
+  engine.seekToBeat(range.from);
+  void play();
 }
 
 function startTakeRecording(): void {
@@ -93,6 +198,8 @@ function startTakeRecording(): void {
   });
   // 进入检测只在真唱时开——只听不唱不该刷"漏进"
   entryTracker = new EntryTracker(partNotes, model.tempo_marks);
+  takeEntries = [];
+  takeGuideLevel = guideLevel;
 }
 
 void soundfont.load(ctx).catch((err) => {
@@ -109,11 +216,11 @@ async function loadScore(source: File | string): Promise<void> {
   const w = window as unknown as Record<string, unknown>;
   w.__osmd = renderer.osmd;
   w.__engine = engine;
-  w.__debugReview = (frames: unknown) => {
-    $('review').hidden = false;
-    renderReview($<HTMLCanvasElement>('review-canvas'), frames as never, partNotes);
-  };
+  w.__debugReview = (frames: unknown) => renderTakeReview(frames as SessionFrame[], []);
   w.__partNotes = () => partNotes;
+
+  buildMeasureMap(model);
+  clearLoop();
 
   const partSelect = $<HTMLSelectElement>('part-select');
   partSelect.innerHTML = '';
@@ -178,10 +285,24 @@ function applyMixerFromSliders(): void {
   });
 }
 
-/** 默认配比：自己的声部突出，其余压低（提案的"我的声部突出"档）。 */
+/**
+ * 引导档配比（提案的三档渐撤）：
+ * 全引导：自己 1.0 / 其他 0.35；弱引导：自己 0.4 / 其他 0.7；
+ * 无引导（复测）：自己 0 / 其他 1.0。对抗练习额外抬高干扰声部。
+ */
+const GUIDE_PRESETS: Record<GuideLevel, { own: number; others: number }> = {
+  full: { own: 1, others: 0.35 },
+  weak: { own: 0.4, others: 0.7 },
+  none: { own: 0, others: 1 },
+};
+
 function applyMixerDefaults(): void {
+  const preset = GUIDE_PRESETS[guideLevel];
   document.querySelectorAll<HTMLInputElement>('#mixer input').forEach((slider) => {
-    slider.value = String((slider.dataset.part ?? '') === selectedPart ? 1 : 0.35);
+    const part = slider.dataset.part ?? '';
+    let gain = part === selectedPart ? preset.own : preset.others;
+    if (part === activeRaisePart) gain = Math.min(1, preset.others + 0.3);
+    slider.value = String(gain);
   });
   applyMixerFromSliders();
 }
@@ -200,6 +321,10 @@ function cancelCountIn(): void {
 
 async function play(): Promise<void> {
   if (!model || !cursor || engine.playing || countInTimer !== null) return;
+  // 循环激活时，起点在区间外就从循环起点开始
+  if (loopRegion && (engine.startBeat < loopRegion.from || engine.startBeat >= loopRegion.to)) {
+    engine.seekToBeat(loopRegion.from);
+  }
   // 先等 AudioContext 真正跑起来（autoplay 策略下首次点击时它是 suspended，
   // currentTime 冻结——预备拍和正拍必须挂在同一个活的音频时钟上才对得齐）。
   if (ctx.state === 'suspended') await ctx.resume();
@@ -231,6 +356,13 @@ async function play(): Promise<void> {
 
 function tick(): void {
   if (!engine.playing || !cursor) return;
+  // 小节循环：到终点跳回起点
+  if (loopRegion && engine.currentBeat >= loopRegion.to) {
+    engine.seekToBeat(loopRegion.from);
+    cursor.seekToBeat(loopRegion.from);
+    rafId = requestAnimationFrame(tick);
+    return;
+  }
   // 曲终自动停（engine 本身不会自停），顺带触发复盘
   if (model && engine.currentBeat >= model.total_beats + 4) {
     stop();
@@ -288,11 +420,25 @@ $('score').addEventListener('click', (event) => {
     extractMeasureHitZones(renderer.osmd), local.x / scale, local.y / scale,
   );
   if (!boundary) return;
+
+  // shift+点击：两次设定循环区间（起点小节 → 终点小节）
+  if (event.shiftKey) {
+    if (pendingLoopStartBeat === null) {
+      pendingLoopStartBeat = boundary.startBeat;
+      $('loop-status').textContent = `循环起点：第 ${beatToMeasure(boundary.startBeat)} 小节（shift+点击终点小节）`;
+      $('loop-clear-btn').hidden = false;
+    } else {
+      setLoopBeats(pendingLoopStartBeat, boundary.endBeat);
+      pendingLoopStartBeat = null;
+    }
+    return;
+  }
+
   const beat = boundary.startBeat;
   engine.seekToBeat(beat);
   cursor.osmd.cursor.show();
   cursor.seekToBeat(beat);
-  $('status').textContent = `定位到第 ${Math.floor(beat / 4) + 1} 小节`;
+  $('status').textContent = `定位到第 ${beatToMeasure(beat)} 小节`;
 });
 
 // ── 跟唱检测 ──────────────────────────────────────────────────────────────────
@@ -399,6 +545,7 @@ function renderEntryResult(r: EntryResult): void {
   }[r.verdict];
   li.dataset.verdict = r.verdict;
   $('phrases').prepend(li);
+  takeEntries.push(r); // 供处方路由
 }
 
 function renderPhraseSummary(summary: PhraseSummary): void {
@@ -435,6 +582,12 @@ $<HTMLInputElement>('tempo').addEventListener('input', () => {
   engine.setTempoMultiplier(m);
 });
 $('mic-btn').addEventListener('click', () => { void toggleMic(); });
+$('loop-clear-btn').addEventListener('click', clearLoop);
+$<HTMLSelectElement>('guide-level').addEventListener('change', (e) => {
+  guideLevel = (e.target as HTMLSelectElement).value as GuideLevel;
+  activeRaisePart = null; // 手动切档退出对抗模式
+  applyMixerDefaults();
+});
 
 // ── 延迟校准 ──────────────────────────────────────────────────────────────────
 function showCalibStatus(): void {

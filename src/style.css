@@ -69,6 +69,22 @@ button:hover { background: #f0f0f0; }
   cursor: pointer;
 }
 
+#loop-status { color: #7a4dbe; font-size: 0.85rem; }
+
+#prescriptions h3 { font-size: 0.95rem; margin: 0.6rem 0 0.3rem; }
+.rx-card {
+  display: inline-block;
+  vertical-align: top;
+  width: min(100%, 300px);
+  margin: 0 0.6rem 0.6rem 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #ddd;
+  border-left: 3px solid #7a4dbe;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+.rx-card p { margin: 0.3rem 0; color: #555; }
+
 #phrases { list-style: none; padding: 0; margin: 0; font-size: 0.9rem; }
 #phrases li { padding: 0.25rem 0; border-bottom: 1px solid #eee; }
 #phrases li[data-verdict="ok"] { color: #2e7d32; }
