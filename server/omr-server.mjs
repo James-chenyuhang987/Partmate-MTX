@@ -128,38 +128,55 @@ async function findResult(dir) {
   return join(hit.parentPath ?? hit.path, hit.name);
 }
 
+/**
+ * 输入预处理：图片统一缩到 2600px 内。
+ * 高分辨率导出图轻松超过 Audiveris 的 2000 万像素上限（会直接拒收），
+ * homr/oemer 则是推理速度随像素数暴涨；2600px 对两边都够用。
+ * ponytail: 2600 是经验安全值，识别质量下降时首先调回原图试
+ * Audiveris 的 PDF 不预处理——它自己处理多页与 DPI 更好。
+ */
+async function prepareInput(engine, inputPath, outDir) {
+  const isPdf = extname(inputPath).toLowerCase() === '.pdf';
+  if (isPdf && engine === 'audiveris') return inputPath;
+  let img = inputPath;
+  if (isPdf) {
+    img = join(outDir, 'page1.png'); // 首页 only——多页请装 Audiveris
+    await pdfFirstPageToPng(inputPath, img);
+  }
+  await downscaleInPlace(img, 2600);
+  return img;
+}
+
 async function runEngine(engine, inputPath, outDir) {
   if (engine === 'mock') {
     const cmd = process.env.OMR_CMD.replaceAll('{in}', inputPath).replaceAll('{outdir}', outDir);
     await execFileP('sh', ['-c', cmd], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
+  const input = await prepareInput(engine, inputPath, outDir);
   if (engine === 'audiveris') {
     const bin = await findAudiveris();
-    await execFileP(bin, ['-batch', '-export', '-output', outDir, inputPath], { timeout: EXEC_TIMEOUT_MS });
+    await execFileP(bin, ['-batch', '-export', '-output', outDir, input], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
-  // 图片引擎：PDF 先转首页 PNG（首页 only——多页请装 Audiveris）
-  let img = inputPath;
-  if (extname(inputPath).toLowerCase() === '.pdf') {
-    img = join(outDir, 'page1.png');
-    await pdfFirstPageToPng(inputPath, img);
-  }
-  // 手机原图动辄 4000px+，识别不需要——缩到 2600px 内能把 CPU 推理提速数倍
-  // ponytail: 2600 是经验安全值，识别质量下降时首先调回原图试
-  await downscaleInPlace(img, 2600);
   if (engine === 'homr') {
-    // homr 把 .musicxml 输出在输入图片旁边；img 已在 outDir（PDF 转来的）
-    // 或 work 根（原始图片）——findResult 扫的是整个 work 目录
-    await execFileP('uvx', ['homr', img], { timeout: EXEC_TIMEOUT_MS });
+    // homr 把 .musicxml 输出在输入图片旁边——findResult 扫整个工作目录
+    await execFileP('uvx', ['homr', input], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
-  await execFileP('oemer', [img, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
+  await execFileP('oemer', [input, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
 }
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB：手机原图/扫描 PDF 足够
 
 async function readBody(req) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_UPLOAD_BYTES) throw new Error('文件超过 25MB 上限');
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
 }
 
