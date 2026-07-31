@@ -71,6 +71,23 @@ button:hover { background: #f0f0f0; }
 
 #loop-status { color: #7a4dbe; font-size: 0.85rem; }
 
+.scan-label {
+  padding: 0.35rem 0.8rem;
+  border: 1px dashed #999;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.scan-label:hover { background: #f0f0f0; }
+#omr-banner {
+  margin: 0.3rem 0 0.6rem;
+  padding: 0.45rem 0.7rem;
+  background: #fff6e0;
+  border: 1px solid #e0c060;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+
 #prescriptions h3 { font-size: 0.95rem; margin: 0.6rem 0 0.3rem; }
 .rx-card {
   display: inline-block;

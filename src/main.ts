@@ -246,7 +246,10 @@ void soundfont.load(ctx).catch((err) => {
 });
 
 // ── Score loading ─────────────────────────────────────────────────────────────
-async function loadScore(source: File | string): Promise<void> {
+/** 最近加载的谱源（导出 MusicXML 用）；OMR 结果时 fromOmr=true 显示校对横幅 */
+let loadedSource: { blob: Blob; name: string; fromOmr: boolean } | null = null;
+
+async function loadScore(source: File | string, fromOmr = false): Promise<void> {
   const container = $('score');
   container.innerHTML = '';
   renderer = new ScoreRenderer(container);
@@ -260,6 +263,16 @@ async function loadScore(source: File | string): Promise<void> {
 
   buildMeasureMap(model);
   clearLoop();
+
+  // 导出与 OMR 校对横幅
+  if (typeof source === 'string') {
+    const resp = await fetch(source);
+    loadedSource = { blob: await resp.blob(), name: source.split('/').pop() ?? 'score.musicxml', fromOmr };
+  } else {
+    loadedSource = { blob: source, name: (source as File).name ?? 'score.musicxml', fromOmr };
+  }
+  $('export-btn').hidden = false;
+  $('omr-banner').hidden = !fromOmr;
 
   const partSelect = $<HTMLSelectElement>('part-select');
   partSelect.innerHTML = '';
@@ -607,6 +620,46 @@ $<HTMLInputElement>('file-input').addEventListener('change', (e) => {
 });
 $('sample-btn').addEventListener('click', () => {
   void loadScore('/scores/sample-satb.musicxml').catch((err) => { $('status').textContent = `加载失败：${err}`; });
+});
+
+// ── OMR 扫描导入 / 导出 ───────────────────────────────────────────────────────
+$<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
+  if (file) void scanImport(file);
+});
+
+async function scanImport(file: File): Promise<void> {
+  $('status').textContent = `OMR 识别中（${file.name}）…拍照谱可能需要几分钟`;
+  try {
+    const resp = await fetch('/api/omr', {
+      method: 'POST',
+      body: file,
+      headers: { 'x-filename': encodeURIComponent(file.name) },
+    });
+    if (!resp.ok) {
+      const detail = (await resp.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(detail?.error ?? `HTTP ${resp.status}（OMR 服务没起？先 npm run omr）`);
+    }
+    const ext = resp.headers.get('x-result-ext') ?? '.musicxml';
+    const engine = resp.headers.get('x-engine') ?? '';
+    const blob = await resp.blob();
+    const name = file.name.replace(/\.[^.]+$/, '') + ext;
+    await loadScore(new File([blob], name), true);
+    $('status').textContent = `OMR（${engine}）识别完成——请校对后再用于检测`;
+  } catch (err) {
+    $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
+  }
+}
+
+$('export-btn').addEventListener('click', () => {
+  if (!loadedSource) return;
+  const url = URL.createObjectURL(loadedSource.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = loadedSource.name;
+  a.click();
+  URL.revokeObjectURL(url);
 });
 $('part-select').addEventListener('change', (e) => {
   selectPart((e.target as HTMLSelectElement).value);

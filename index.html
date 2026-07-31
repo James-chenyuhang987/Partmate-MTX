@@ -14,8 +14,16 @@
     <section id="loader">
       <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" />
       <button id="sample-btn">加载示例曲目</button>
+      <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
+        扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
+      </label>
+      <button id="export-btn" hidden>导出 MusicXML</button>
       <span id="status"></span>
     </section>
+    <p id="omr-banner" hidden>
+      ⚠ 当前谱面来自 OMR 识别，<b>尚未人工校对</b>——识别错误会把唱对的地方判成错。
+      请「导出 MusicXML」→ 在 MuseScore 中校对 → 重新导入后再用于跟唱检测。
+    </p>
 
     <section id="controls">
       <label>我的声部
