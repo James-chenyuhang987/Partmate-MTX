@@ -248,11 +248,20 @@ function pause(): void {
   if (rafId !== null) cancelAnimationFrame(rafId);
 }
 
+/** 停麦（不出复盘）；曲终自动停与手动停止共用。 */
+function stopMic(): void {
+  if (!mic.running) return;
+  mic.stop();
+  $<HTMLButtonElement>('mic-btn').textContent = '开始跟唱';
+  $('pitch-graph').hidden = true;
+}
+
 function stop(): void {
   cancelCountIn();
   engine.stop();
   if (rafId !== null) cancelAnimationFrame(rafId);
   cursor?.stop();
+  stopMic(); // 曲终自动停止（tick 里到尾会调 stop()），手动停止同样收麦
   endTakeReview();
 }
 
@@ -291,9 +300,7 @@ function octaveNormalize(midi: number, refMidi: number): number {
 async function toggleMic(): Promise<void> {
   const btn = $<HTMLButtonElement>('mic-btn');
   if (mic.running) {
-    mic.stop();
-    btn.textContent = '开始跟唱';
-    $('pitch-graph').hidden = true;
+    stopMic();
     endTakeReview();
     return;
   }

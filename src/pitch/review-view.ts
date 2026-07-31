@@ -48,16 +48,21 @@ export function renderReview(
   const ctx = canvas.getContext('2d');
   if (!ctx || notes.length === 0) return;
 
-  // HiDPI sizing from CSS box
+  const beatMaxAll = notes.reduce((m, n) => Math.max(m, n.beat_start + n.duration), 0);
+
+  // 宽度按拍数给足（长谱在外层容器里横向滚动查看），短谱至少铺满容器
+  const PX_PER_BEAT = 28;
+  const containerW = canvas.parentElement?.clientWidth ?? 800;
   const dpr = window.devicePixelRatio || 1;
-  const cssW = canvas.clientWidth || 800;
+  const cssW = Math.max(containerW, Math.ceil(beatMaxAll * PX_PER_BEAT) + GUTTER_LEFT);
+  canvas.style.width = `${cssW}px`;
   const cssH = canvas.clientHeight || 260;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const beatMax = notes.reduce((m, n) => Math.max(m, n.beat_start + n.duration), 0);
+  const beatMax = beatMaxAll;
   const midiLo = Math.min(...notes.map((n) => n.midi)) - PAD_SEMITONES;
   const midiHi = Math.max(...notes.map((n) => n.midi)) + PAD_SEMITONES;
   const plotW = cssW - GUTTER_LEFT;
