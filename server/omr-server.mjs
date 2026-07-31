@@ -18,12 +18,74 @@ import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, extname } from 'node:path';
+import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileP = promisify(execFile);
 const PORT = 8017;
+/** 容器里绑 0.0.0.0；本地开发默认只绑回环 */
+const HOST = process.env.HOST ?? '127.0.0.1';
+/** 设置 DIST_DIR 时同时托管前端静态文件（Docker 单容器部署用） */
+const DIST_DIR = process.env.DIST_DIR ? resolve(process.env.DIST_DIR) : null;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.xml': 'application/xml',
+  '.musicxml': 'application/xml',
+  '.json': 'application/json',
+};
+
+async function serveStatic(req, res) {
+  const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let file = normalize(join(DIST_DIR, path === '/' ? 'index.html' : path));
+  if (!file.startsWith(DIST_DIR)) {
+    res.writeHead(403).end();
+    return;
+  }
+  try {
+    await access(file);
+  } catch {
+    file = join(DIST_DIR, 'index.html'); // 单页应用兜底
+  }
+  const data = await readFile(file);
+  res.writeHead(200, { 'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream' });
+  res.end(data);
+}
 const EXEC_TIMEOUT_MS = 5 * 60 * 1000; // OMR 很慢，给 5 分钟
+const IS_MAC = process.platform === 'darwin';
+
+/** 图像工具跨平台：macOS 用 sips；Linux 用 pdftoppm(poppler) + ImageMagick */
+async function pdfFirstPageToPng(pdfPath, outPng) {
+  if (IS_MAC) {
+    await execFileP('sips', ['-s', 'format', 'png', pdfPath, '--out', outPng], { timeout: 60_000 });
+    return;
+  }
+  // pdftoppm 输出 <prefix>-1.png（单页时可能无编号，两种都试）
+  const prefix = outPng.replace(/\.png$/, '');
+  await execFileP('pdftoppm', ['-png', '-r', '300', '-f', '1', '-l', '1', pdfPath, prefix], { timeout: 60_000 });
+  try { await access(outPng); } catch {
+    await execFileP('mv', [`${prefix}-1.png`, outPng]);
+  }
+}
+
+async function downscaleInPlace(imgPath, maxPx) {
+  if (IS_MAC) {
+    const { stdout } = await execFileP('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', imgPath], { timeout: 30_000 });
+    const px = [...stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
+    if (Math.max(...px, 0) > maxPx) {
+      await execFileP('sips', ['-Z', String(maxPx), imgPath], { timeout: 60_000 });
+    }
+    return;
+  }
+  // Linux：有 ImageMagick 就缩（'>' 表示只缩不放大），没有就跳过（只影响速度不影响正确性）
+  if (await which('convert')) {
+    await execFileP('convert', [imgPath, '-resize', `${maxPx}x${maxPx}>`, imgPath], { timeout: 60_000 });
+  }
+}
 
 async function which(cmd) {
   try {
@@ -34,16 +96,20 @@ async function which(cmd) {
   }
 }
 
-/** Audiveris 可执行文件：PATH 里的，或 macOS .app 内的。 */
+/** Audiveris 可执行文件：PATH、macOS .app、或 Linux deb 安装路径。 */
 async function findAudiveris() {
   if (await which('audiveris')) return 'audiveris';
-  const appBin = '/Applications/Audiveris.app/Contents/MacOS/Audiveris';
-  try {
-    await access(appBin);
-    return appBin;
-  } catch {
-    return null;
+  const candidates = [
+    '/Applications/Audiveris.app/Contents/MacOS/Audiveris', // macOS dmg
+    '/opt/audiveris/bin/Audiveris', // Ubuntu/Debian deb
+  ];
+  for (const bin of candidates) {
+    try {
+      await access(bin);
+      return bin;
+    } catch { /* 下一个 */ }
   }
+  return null;
 }
 
 async function detectEngine() {
@@ -73,20 +139,15 @@ async function runEngine(engine, inputPath, outDir) {
     await execFileP(bin, ['-batch', '-export', '-output', outDir, inputPath], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
-  // 图片引擎：PDF 先转首页 PNG（sips 只转第一页——多页请装 Audiveris）
+  // 图片引擎：PDF 先转首页 PNG（首页 only——多页请装 Audiveris）
   let img = inputPath;
   if (extname(inputPath).toLowerCase() === '.pdf') {
     img = join(outDir, 'page1.png');
-    await execFileP('sips', ['-s', 'format', 'png', inputPath, '--out', img], { timeout: 60_000 });
+    await pdfFirstPageToPng(inputPath, img);
   }
   // 手机原图动辄 4000px+，识别不需要——缩到 2600px 内能把 CPU 推理提速数倍
   // ponytail: 2600 是经验安全值，识别质量下降时首先调回原图试
-  const MAX_PX = 2600;
-  const { stdout: dims } = await execFileP('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', img], { timeout: 30_000 });
-  const px = [...dims.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
-  if (Math.max(...px, 0) > MAX_PX) {
-    await execFileP('sips', ['-Z', String(MAX_PX), img], { timeout: 60_000 });
-  }
+  await downscaleInPlace(img, 2600);
   if (engine === 'homr') {
     // homr 把 .musicxml 输出在输入图片旁边；img 已在 outDir（PDF 转来的）
     // 或 work 根（原始图片）——findResult 扫的是整个 work 目录
@@ -102,6 +163,8 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
+let busy = false;
+
 const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/api/omr/status') {
@@ -110,6 +173,14 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === 'POST' && req.url === '/api/omr') {
+      // ponytail: 单飞锁——2 核小机器同时跑两个引擎会挤爆；要真排队再换队列
+      if (busy) {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '已有一份谱子在识别中，请稍候再试' }));
+        return;
+      }
+      busy = true;
+      res.once('close', () => { busy = false; }); // 响应完成或连接断开都释放
       const engine = await detectEngine();
       if (!engine) {
         res.writeHead(503, { 'content-type': 'application/json' });
@@ -145,6 +216,10 @@ const server = createServer(async (req, res) => {
       res.end(data);
       return;
     }
+    if (DIST_DIR && req.method === 'GET' && !req.url?.startsWith('/api')) {
+      await serveStatic(req, res);
+      return;
+    }
     res.writeHead(404).end();
   } catch (err) {
     res.writeHead(500, { 'content-type': 'application/json' });
@@ -152,6 +227,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', async () => {
-  console.log(`[omr] listening on 127.0.0.1:${PORT}, engine: ${await detectEngine() ?? '未安装'}`);
+server.listen(PORT, HOST, async () => {
+  console.log(`[omr] listening on ${HOST}:${PORT}, engine: ${await detectEngine() ?? '未安装'}, static: ${DIST_DIR ?? 'off'}`);
 });

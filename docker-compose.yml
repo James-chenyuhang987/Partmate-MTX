@@ -1,0 +1,6 @@
+services:
+  partmate:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8017:8017" # 只暴露给本机 nginx，TLS 在宿主机做
