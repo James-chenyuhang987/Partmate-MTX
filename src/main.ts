@@ -34,6 +34,7 @@ import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calib
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
+import { appendHistory, loadHistory, previousComparable } from './practice/history';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -115,7 +116,7 @@ function playbackSec(): number {
 }
 
 /** 渲染一次跟唱的完整复盘：统计行 + 卷帘 + 处方卡（可用合成帧调试）。 */
-function renderTakeReview(frames: SessionFrame[], entries: EntryResult[]): void {
+function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record = false): void {
   if (frames.length < 10) return;
   const stats = sessionStats({ frames });
   // 偏向声部诊断（核心差异化：被谁带跑）
@@ -127,9 +128,29 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[]): void 
   const retestText = takeGuideLevel === 'none'
     ? `无引导复测：${retestPassed(stats.within50Pct) ? '✅ 通过' : '❌ 未通过'} · `
     : '';
+  // 前后对比 + 历史记录（调试渲染不入库）
+  let deltaText = '';
+  if (record && model) {
+    const prev = previousComparable(loadHistory(), model.title, selectedPart);
+    if (prev) {
+      const delta = stats.within50Pct - prev.within50Pct;
+      deltaText = ` · 较上次 ${delta >= 0 ? '↑' : '↓'}${Math.abs(delta).toFixed(0)}%`;
+    }
+    appendHistory({
+      timestamp: new Date().toISOString(),
+      piece: model.title,
+      part: selectedPart,
+      guideLevel: takeGuideLevel,
+      within50Pct: stats.within50Pct,
+      worstMeasure: stats.worstMeasure,
+    });
+    renderHistoryList();
+  }
+
   $('review-stats').textContent =
     retestText
     + `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
+    + deltaText
     + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
     + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
@@ -147,8 +168,26 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[]): void 
 function endTakeReview(): void {
   const session = stopSessionRecording();
   if (!session) return;
-  renderTakeReview(session.frames, takeEntries);
+  renderTakeReview(session.frames, takeEntries, true);
 }
+
+// ── 练习历史 ──────────────────────────────────────────────────────────────────
+const GUIDE_CN: Record<string, string> = { full: '全引导', weak: '弱引导', none: '无引导' };
+
+function renderHistoryList(): void {
+  const list = loadHistory();
+  const ul = $('history-list');
+  ul.innerHTML = '';
+  $('history').hidden = list.length === 0;
+  for (const r of [...list].reverse().slice(0, 20)) {
+    const li = document.createElement('li');
+    const when = new Date(r.timestamp).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    li.textContent = `${when} · ${r.piece || '未命名'} · ${r.part} · ${GUIDE_CN[r.guideLevel] ?? r.guideLevel} · 命中 ${r.within50Pct.toFixed(0)}%`
+      + (r.worstMeasure !== null ? `（薄弱：第 ${r.worstMeasure} 小节）` : '');
+    ul.append(li);
+  }
+}
+renderHistoryList();
 
 // ── 处方卡 ────────────────────────────────────────────────────────────────────
 function renderPrescriptions(list: Prescription[]): void {
