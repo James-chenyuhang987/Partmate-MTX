@@ -32,6 +32,7 @@ import {
 import { renderReview } from './pitch/review-view';
 import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calibration';
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
+import { analyzeBias } from './pitch/bias';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
 
@@ -69,9 +70,15 @@ function endTakeReview(): void {
   const session = stopSessionRecording();
   if (!session || session.frames.length < 10) return;
   const stats = sessionStats(session);
+  // 偏向声部诊断（核心差异化：被谁带跑）
+  const biasSpans = model ? analyzeBias(session.frames, partNotes, model.notes, selectedPart) : [];
+  const biasText = biasSpans
+    .map((s) => `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑（${s.noteCount} 个音）`)
+    .join('；');
   $('review-stats').textContent =
     `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
-    + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '');
+    + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
+    + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
   renderReview($<HTMLCanvasElement>('review-canvas'), session.frames, partNotes);
 }
