@@ -155,6 +155,53 @@ async function prepareInput(engine, inputPath, outDir) {
   return img;
 }
 
+/** 读出结果里的 MusicXML 文本（.mxl 解 zip，跳过 META-INF）。 */
+async function readResultXml(resultPath) {
+  if (resultPath.toLowerCase().endsWith('.mxl')) {
+    const { stdout } = await execFileP(
+      'unzip', ['-p', resultPath, '-x', 'META-INF/*'],
+      { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+    );
+    return stdout;
+  }
+  return readFile(resultPath, 'utf8');
+}
+
+/**
+ * 校对线索：voice-1 时值与拍号不符的小节（OMR 常见错：多算/漏算拍）。
+ * 纯文本扫描（MusicXML 机器生成、结构规整）；时值为 0 的小节可能是
+ * 全休止或音在其他 voice，不报，避免误报。
+ */
+function suspectMeasures(xml) {
+  const suspects = new Set();
+  for (const partMatch of xml.matchAll(/<part\s[^>]*>[\s\S]*?<\/part>/g)) {
+    let div = 1;
+    let beats = 4;
+    let beatType = 4;
+    for (const m of partMatch[0].matchAll(/<measure[^>]*number="([^"]*)"[\s\S]*?<\/measure>/g)) {
+      const body = m[0];
+      const d = body.match(/<divisions>(\d+)<\/divisions>/);
+      if (d) div = Number(d[1]);
+      const b = body.match(/<beats>(\d+)<\/beats>/);
+      if (b) beats = Number(b[1]);
+      const bt = body.match(/<beat-type>(\d+)<\/beat-type>/);
+      if (bt) beatType = Number(bt[1]);
+      const expected = (div * beats * 4) / beatType;
+      let total = 0;
+      for (const n of body.matchAll(/<note[\s>][\s\S]*?<\/note>/g)) {
+        const note = n[0];
+        if (note.includes('<chord/>')) continue;
+        const voice = note.match(/<voice>(\d+)<\/voice>/);
+        if (voice && voice[1] !== '1') continue;
+        const dur = note.match(/<duration>(\d+)<\/duration>/);
+        if (dur) total += Number(dur[1]);
+      }
+      if (total > 0 && total !== expected) suspects.add(Number(m[1]) || m[1]);
+    }
+  }
+  return [...suspects].sort((a, b) => a - b);
+}
+
 /** 把引擎输出里的已知失败模式翻译成用户能行动的中文。 */
 function friendlyEngineError(err) {
   const log = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}\n${err?.message ?? ''}`;
@@ -179,7 +226,12 @@ async function runEngine(engine, inputPath, outDir) {
   const input = await prepareInput(engine, inputPath, outDir);
   if (engine === 'audiveris') {
     const bin = await findAudiveris();
-    await execFileP(bin, ['-batch', '-export', '-output', outDir, input], { timeout: EXEC_TIMEOUT_MS });
+    await execFileP(bin, [
+      '-batch', '-export', '-output', outDir,
+      // 歌词 OCR：简中 + 英文（需要 tessdata，容器里已带；本机没装则自动忽略）
+      '-constant', 'org.audiveris.omr.text.Language.defaultSpecification=chi_sim+eng',
+      input,
+    ], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
   if (engine === 'homr') {
@@ -259,10 +311,15 @@ const server = createServer(async (req, res) => {
           return;
         }
         const data = await readFile(resultPath);
+        let suspects = [];
+        try {
+          suspects = suspectMeasures(await readResultXml(resultPath));
+        } catch { /* 校验只是提示，失败不阻断 */ }
         res.writeHead(200, {
           'content-type': 'application/octet-stream',
           'x-result-ext': extname(resultPath).toLowerCase(),
           'x-engine': engine,
+          'x-suspect-measures': suspects.join(','),
         });
         res.end(data);
         return;

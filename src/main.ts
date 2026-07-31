@@ -260,6 +260,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   w.__engine = engine;
   w.__debugReview = (frames: unknown) => renderTakeReview(frames as SessionFrame[], []);
   w.__partNotes = () => partNotes;
+  w.__loadOmr = (url: string) => loadScore(url, true); // 模拟 OMR 导入路径
 
   buildMeasureMap(model);
   clearLoop();
@@ -273,6 +274,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   }
   $('export-btn').hidden = false;
   $('omr-banner').hidden = !fromOmr;
+  $('omr-suspects').textContent = ''; // 扫描路径随后用服务端校验结果填充
 
   const partSelect = $<HTMLSelectElement>('part-select');
   partSelect.innerHTML = '';
@@ -686,6 +688,11 @@ async function scanImport(file: File): Promise<void> {
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
     await loadScore(new File([blob], name), true);
+    // 服务端在原始 XML 上做的时值校验（OSMD 解析会把溢出归一化，前端看不到）
+    const suspects = resp.headers.get('x-suspect-measures');
+    $('omr-suspects').textContent = suspects
+      ? ` 系统检测到第 ${suspects.split(',').join('、')} 小节时值异常，校对时重点检查。`
+      : '';
     $('status').textContent = `OMR（${engine}）识别完成——请校对后再用于检测`;
   } catch (err) {
     $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
