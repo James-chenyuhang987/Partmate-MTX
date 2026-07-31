@@ -20,7 +20,7 @@ import type { NoteModel, ScoreModel, TempoMark } from '../vendor/sing-attune/sco
  * same style as the vendored click-seek.ts. */
 type AnyObj = Record<string, any>;
 
-function instrumentName(ins: AnyObj, index: number): string {
+export function instrumentName(ins: AnyObj, index: number): string {
   const name = typeof ins?.Name === 'string' ? ins.Name.trim() : '';
   return name !== '' ? name : `Part ${index + 1}`;
 }

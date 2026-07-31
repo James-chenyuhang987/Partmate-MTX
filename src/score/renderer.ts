@@ -35,7 +35,9 @@ export class ScoreRenderer {
 
   constructor(container: HTMLElement) {
     this.osmd = new OpenSheetMusicDisplay(container, {
-      autoResize: true,
+      // autoResize 会在页面 load 后自行重渲染，抹掉我们叠加的声部遮罩；
+      // 缩放重渲染改由 main.ts 的 resize 监听统一处理（渲染后补画遮罩）。
+      autoResize: false,
       drawTitle: true,
       // followCursor scrolls the *window*, not our score container div;
       // ScoreCursor._scrollToCursor() handles container scroll correctly.

@@ -217,12 +217,15 @@ export class PlaybackEngine {
    * SCHEDULE_OFFSET_S elapses before the first note sounds, giving the audio
    * thread time to buffer without scheduling overruns.
    */
-  play(fromBeat = 0): void {
+  play(fromBeat = 0, startDelayS = SCHEDULE_OFFSET_S): void {
+    // Modification vs upstream: optional startDelayS lets callers anchor the
+    // first note further out on the audio clock (e.g. after a count-in),
+    // keeping click track and playback on the same AudioContext timeline.
     if (this._state === 'playing') return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     this._latencyOffsetS = loadPreflightLatencyMs() / 1000;
     this._startBeat = fromBeat;
-    this._startAudioTime = this.ctx.currentTime + SCHEDULE_OFFSET_S;
+    this._startAudioTime = this.ctx.currentTime + startDelayS;
     this._scheduleFrom(fromBeat, this._startAudioTime);
     this._state = 'playing';
   }

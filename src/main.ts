@@ -8,11 +8,12 @@
  *   PhraseSummaryTracker (乐句级判定).
  */
 import { ScoreRenderer } from './score/renderer';
+import { dimOtherParts } from './score/dim-parts';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
 import { ScoreCursor } from './vendor/sing-attune/cursor';
-import { beatFromClick, extractMeasureHitZones } from './vendor/sing-attune/click-seek';
+import { extractMeasureHitZones, measureBoundaryFromPoint } from './vendor/sing-attune/click-seek';
 import { PitchInterpreter, noteKey } from './vendor/sing-attune/interpretation';
 import { PhraseSummaryTracker, type PhraseSummary } from './vendor/sing-attune/phrase-summary';
 import { expectedNoteAtBeat, MIN_CONFIDENCE_FOR_DOT } from './vendor/sing-attune/accuracy';
@@ -20,6 +21,15 @@ import { midiToNoteName } from './vendor/sing-attune/note-name';
 import type { NoteModel, ScoreModel } from './vendor/sing-attune/score-model';
 import type { ScoreCursor as ScoreCursorType } from './vendor/sing-attune/cursor';
 import { ColorDebouncer } from './pitch/color-debounce';
+import { PitchGraphCanvas } from './vendor/sing-attune/graph';
+import {
+  recordSessionFrame,
+  sessionStats,
+  setSessionRecordingEnabled,
+  startSessionRecording,
+  stopSessionRecording,
+} from './vendor/sing-attune/session-recording';
+import { renderReview } from './pitch/review-view';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -41,6 +51,36 @@ const dotDebouncer = new ColorDebouncer();
 let rafId: number | null = null;
 let countInTimer: ReturnType<typeof setTimeout> | null = null;
 let lastReadoutMs = 0;
+let liveGraph: PitchGraphCanvas | null = null;
+
+setSessionRecordingEnabled(true);
+
+/** 当前播放位置换算为"倍速=1"的秒数（实时图与录制共用的时间域）。 */
+function playbackSec(): number {
+  return model ? beatToSeconds(engine.currentBeat, model.tempo_marks, 1) : 0;
+}
+
+/** 结束录制；帧数够就渲染 K歌式复盘。 */
+function endTakeReview(): void {
+  const session = stopSessionRecording();
+  if (!session || session.frames.length < 10) return;
+  const stats = sessionStats(session);
+  $('review-stats').textContent =
+    `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
+    + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '');
+  $('review').hidden = false;
+  renderReview($<HTMLCanvasElement>('review-canvas'), session.frames, partNotes);
+}
+
+function startTakeRecording(): void {
+  if (!model) return;
+  startSessionRecording({
+    title: model.title,
+    part: selectedPart,
+    tempoMarks: model.tempo_marks,
+    notes: partNotes,
+  });
+}
 
 void soundfont.load(ctx).catch((err) => {
   console.warn('Soundfont unavailable — engine falls back to synth tones', err);
@@ -52,6 +92,15 @@ async function loadScore(source: File | string): Promise<void> {
   container.innerHTML = '';
   renderer = new ScoreRenderer(container);
   model = await renderer.load(source);
+  // 调试句柄（无麦环境下验证复盘渲染用）
+  const w = window as unknown as Record<string, unknown>;
+  w.__osmd = renderer.osmd;
+  w.__engine = engine;
+  w.__debugReview = (frames: unknown) => {
+    $('review').hidden = false;
+    renderReview($<HTMLCanvasElement>('review-canvas'), frames as never, partNotes);
+  };
+  w.__partNotes = () => partNotes;
 
   const partSelect = $<HTMLSelectElement>('part-select');
   partSelect.innerHTML = '';
@@ -74,7 +123,19 @@ function selectPart(part: string): void {
   selectedPart = part;
   partNotes = model ? model.notes.filter((n) => n.part === part) : [];
   applyMixerDefaults();
+  if (renderer?.loaded) dimOtherParts(renderer.osmd, part);
 }
+
+// autoResize 已关（它会在背后重渲染、抹掉遮罩）；缩放重渲染在这里统一做
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!renderer?.loaded) return;
+    renderer.osmd.render();
+    dimOtherParts(renderer.osmd, selectedPart);
+  }, 400);
+});
 
 // 混音台：engine 自带 per-part GainNode，这里只是暴露滑杆
 function buildMixer(): void {
@@ -97,14 +158,19 @@ function buildMixer(): void {
   applyMixerDefaults();
 }
 
+/** 把滑杆当前值写入 engine（schedule 会重建增益结点，之后必须重放一遍）。 */
+function applyMixerFromSliders(): void {
+  document.querySelectorAll<HTMLInputElement>('#mixer input').forEach((slider) => {
+    engine.setPartGain(slider.dataset.part ?? '', Number(slider.value));
+  });
+}
+
 /** 默认配比：自己的声部突出，其余压低（提案的"我的声部突出"档）。 */
 function applyMixerDefaults(): void {
   document.querySelectorAll<HTMLInputElement>('#mixer input').forEach((slider) => {
-    const part = slider.dataset.part ?? '';
-    const gain = part === selectedPart ? 1 : 0.35;
-    slider.value = String(gain);
-    engine.setPartGain(part, gain);
+    slider.value = String((slider.dataset.part ?? '') === selectedPart ? 1 : 0.35);
   });
+  applyMixerFromSliders();
 }
 
 // ── Transport ─────────────────────────────────────────────────────────────────
@@ -133,36 +199,46 @@ function cancelCountIn(): void {
   }
 }
 
-function play(): void {
+async function play(): Promise<void> {
   if (!model || !cursor || engine.playing || countInTimer !== null) return;
-  if (ctx.state === 'suspended') void ctx.resume();
+  // 先等 AudioContext 真正跑起来（autoplay 策略下首次点击时它是 suspended，
+  // currentTime 冻结——预备拍和正拍必须挂在同一个活的音频时钟上才对得齐）。
+  if (ctx.state === 'suspended') await ctx.resume();
 
-  // 预备拍：一小节 4 拍，速度与当前倍速一致。engine.play() 自带 0.1s 调度
-  // 偏移（SCHEDULE_OFFSET_S），与首拍 t0 的 0.1s 对齐，正拍无缝衔接。
+  // 预备拍：一小节 4 拍，速度与当前倍速一致；正拍 = t0 + 4*spb，
+  // 通过 engine.play 的 startDelayS 挂到同一音频时钟，零漂移。
   const bpm = (model.tempo_marks[0]?.bpm ?? 120) * currentTempoMultiplier();
   const spbS = 60 / bpm;
   const t0 = ctx.currentTime + 0.1;
   for (let i = 0; i < 4; i++) clickTone(t0 + i * spbS, i === 0);
-  $('status').textContent = '预备拍…';
 
+  engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
+  applyMixerFromSliders(); // schedule() 重建了各声部 GainNode，滑杆值要重放
+  tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
+  interpreter.reset();
+  dotDebouncer.reset();
+  $('phrases').innerHTML = '';
+  engine.play(engine.startBeat, 0.1 + 4 * spbS);
+  cursor.osmd.cursor.show();
+  $('review').hidden = true;
+  if (mic.running) startTakeRecording();
+  $('status').textContent = '预备拍…';
   countInTimer = setTimeout(() => {
     countInTimer = null;
-    if (!model || !cursor) return;
-    engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
-    tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
-    interpreter.reset();
-    dotDebouncer.reset();
-    $('phrases').innerHTML = '';
-    engine.play(engine.startBeat);
-    cursor.osmd.cursor.show();
     $('status').textContent = '';
-    tick();
-  }, 4 * spbS * 1000);
+  }, 4 * spbS * 1000); // 仅清提示文字，时序正确性不依赖它
+  tick();
 }
 
 function tick(): void {
   if (!engine.playing || !cursor) return;
+  // 曲终自动停（engine 本身不会自停），顺带触发复盘
+  if (model && engine.currentBeat >= model.total_beats + 4) {
+    stop();
+    return;
+  }
   cursor.seekToBeat(engine.currentBeat);
+  if (mic.running) liveGraph?.tick(playbackSec()); // 只听不唱时不滚动
   rafId = requestAnimationFrame(tick);
 }
 
@@ -177,6 +253,7 @@ function stop(): void {
   engine.stop();
   if (rafId !== null) cancelAnimationFrame(rafId);
   cursor?.stop();
+  endTakeReview();
 }
 
 // ── Click-to-seek（访谈用户点名要的"一键定位"）────────────────────────────────
@@ -192,9 +269,15 @@ $('score').addEventListener('click', (event) => {
   // OSMD 渲染的 SVG 用户坐标 = 版刻单位 × unitInPixels(10) × Zoom；
   // 而 hit zones 的 boundingBox 用的是版刻单位，这里除回去。
   const scale = 10 * (renderer.osmd.Zoom || 1);
-  const beat = beatFromClick(extractMeasureHitZones(renderer.osmd), local.x / scale, local.y / scale);
-  if (beat === null) return;
+  // 吸附到小节起点（提案交互就是"点小节定位"）：第 1 小节的命中区含
+  // 谱号/拍号前缀，按 x 插值会让第一拍永远点不到，吸附后无此问题。
+  const boundary = measureBoundaryFromPoint(
+    extractMeasureHitZones(renderer.osmd), local.x / scale, local.y / scale,
+  );
+  if (!boundary) return;
+  const beat = boundary.startBeat;
   engine.seekToBeat(beat);
+  cursor.osmd.cursor.show();
   cursor.seekToBeat(beat);
   $('status').textContent = `定位到第 ${Math.floor(beat / 4) + 1} 小节`;
 });
@@ -210,13 +293,25 @@ async function toggleMic(): Promise<void> {
   if (mic.running) {
     mic.stop();
     btn.textContent = '开始跟唱';
+    $('pitch-graph').hidden = true;
+    endTakeReview();
     return;
   }
+
+  $('pitch-graph').hidden = false;
+  if (liveGraph === null) {
+    liveGraph = new PitchGraphCanvas($('pitch-graph'));
+  } else {
+    liveGraph.clear();
+  }
+  if (engine.playing) startTakeRecording();
 
   // t 域：把 currentBeat 反解为"倍速=1 时的播放毫秒"，这样 tracker 内部的
   // elapsedToBeat 在任何变速下都还原出同一个 beat。
   const getTimeMs = (): number | null => {
     if (!engine.playing || !model) return null;
+    // 预备拍期间不采样，免得哼唱声污染第一个音的判定
+    if (ctx.currentTime < engine.startAudioTime) return null;
     return beatToSeconds(engine.currentBeat, model.tempo_marks, 1) * 1000;
   };
 
@@ -227,6 +322,11 @@ async function toggleMic(): Promise<void> {
     const midi = expected && useOctaveNorm && frame.conf >= MIN_CONFIDENCE_FOR_DOT
       ? octaveNormalize(frame.midi, expected.midi)
       : frame.midi;
+
+    // 实时滚动音高图 + 录制（复盘数据源），都用八度归一后的音高
+    liveGraph?.pushFrame({ ...frame, midi }, expected?.midi ?? null);
+    liveGraph?.autoCenterOnMidi(expected?.midi ?? null);
+    recordSessionFrame({ t: frame.t, midi, conf: frame.conf });
 
     // Live dot：颜色经 3 帧去抖，文字限频 150ms，消除逐帧闪跳
     const dot = $('live-dot');
@@ -292,7 +392,7 @@ $('part-select').addEventListener('change', (e) => {
   selectPart((e.target as HTMLSelectElement).value);
   engine.selectPart(selectedPart);
 });
-$('play-btn').addEventListener('click', play);
+$('play-btn').addEventListener('click', () => { void play(); });
 $('pause-btn').addEventListener('click', pause);
 $('stop-btn').addEventListener('click', stop);
 $<HTMLInputElement>('tempo').addEventListener('input', () => {
