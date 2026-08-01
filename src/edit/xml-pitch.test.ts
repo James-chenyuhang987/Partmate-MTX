@@ -78,6 +78,25 @@ describe('xml-pitch', () => {
     expect(diatonicShift(c4, -1, -1)).toBe(70); // 下行回 B♭
   });
 
+  it('accidental spelling follows key signature', () => {
+    const doc = parseScoreXml(XML);
+    const c4 = findNoteEl(doc, 0, 2, 0, 60)!;
+    // 降号调（F 大调）：C4 降大二度 → B♭3，拼 B♭ 不拼 A♯
+    expect(shiftPitch(c4, -2, -1)).toBe(58);
+    expect(c4.querySelector('pitch > step')?.textContent).toBe('B');
+    expect(c4.querySelector('pitch > alter')?.textContent).toBe('-1');
+    expect(c4.querySelector('pitch > octave')?.textContent).toBe('3');
+    // 纯八度：B♭3 → B♭4，拼写不变
+    expect(shiftPitch(c4, 12, -1)).toBe(70);
+    expect(c4.querySelector('pitch > step')?.textContent).toBe('B');
+    expect(c4.querySelector('pitch > alter')?.textContent).toBe('-1');
+    expect(c4.querySelector('pitch > octave')?.textContent).toBe('4');
+    // 升号调（D 大调）：B♭4(70) 降到 66 → F♯4，拼 F♯ 不拼 G♭
+    expect(shiftPitch(c4, -4, 2)).toBe(66);
+    expect(c4.querySelector('pitch > step')?.textContent).toBe('F');
+    expect(c4.querySelector('pitch > alter')?.textContent).toBe('1');
+  });
+
   it('keyFifthsAt walks measures for the latest key', () => {
     const doc = parseScoreXml(XML);
     expect(keyFifthsAt(doc, 0, 2)).toBe(0); // fixture 无调号声明 → 0

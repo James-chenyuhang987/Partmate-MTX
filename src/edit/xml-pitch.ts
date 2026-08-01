@@ -12,9 +12,14 @@
 
 const STEP_SEMITONE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 /** 升号拼写：半音 → [step, alter] */
-const SPELL: Array<[string, number]> = [
+const SPELL_SHARP: Array<[string, number]> = [
   ['C', 0], ['C', 1], ['D', 0], ['D', 1], ['E', 0], ['F', 0],
   ['F', 1], ['G', 0], ['G', 1], ['A', 0], ['A', 1], ['B', 0],
+];
+/** 降号拼写 */
+const SPELL_FLAT: Array<[string, number]> = [
+  ['C', 0], ['D', -1], ['D', 0], ['E', -1], ['E', 0], ['F', 0],
+  ['G', -1], ['G', 0], ['A', -1], ['A', 0], ['B', -1], ['B', 0],
 ];
 
 export function parseScoreXml(text: string): Document {
@@ -164,14 +169,41 @@ function writePitch(note: Element, step: string, alter: number, octave: number):
   note.querySelector(':scope > accidental')?.remove();
 }
 
-/** 音高平移（半音数），回写 pitch 并清掉显示用 accidental。成功返回新 midi。 */
-export function shiftPitch(note: Element, semitones: number): number | null {
+/** 音符元素里实际写着的音名（显示用的唯一真相源）。 */
+export function elSpelledName(note: Element): string | null {
+  const pitch = note.querySelector(':scope > pitch');
+  if (!pitch) return null;
+  const step = pitch.querySelector('step')?.textContent ?? '';
+  const alter = Number(pitch.querySelector('alter')?.textContent ?? 0);
+  const octave = pitch.querySelector('octave')?.textContent ?? '';
+  if (!step || octave === '') return null;
+  const acc = alter >= 2 ? '𝄪' : alter === 1 ? '♯' : alter === -1 ? '♭' : alter <= -2 ? '𝄫' : '';
+  return `${step}${acc}${octave}`;
+}
+
+/**
+ * 音高平移（半音数）。拼写规则：降号调（fifths<0）用降号、升号调用升号、
+ * C 大调按方向（升→♯、降→♭）；纯八度移动保持原拼写只动 octave。
+ * 成功返回新 midi。
+ */
+export function shiftPitch(note: Element, semitones: number, fifths = 0): number | null {
   const midi = noteElMidi(note);
   if (midi === null) return null;
   const next = midi + semitones;
   if (next < 12 || next > 108) return null; // C0–C8 之外拒绝
 
-  const [step, alter] = SPELL[((next % 12) + 12) % 12];
+  const pitch = note.querySelector(':scope > pitch') as Element;
+  if (semitones % 12 === 0) {
+    // 纯八度：B♭ 上八度还是 B♭，不重拼
+    const step = pitch.querySelector('step')?.textContent ?? 'C';
+    const alter = Number(pitch.querySelector('alter')?.textContent ?? 0);
+    const octave = Number(pitch.querySelector('octave')?.textContent ?? 4);
+    writePitch(note, step, alter, octave + semitones / 12);
+    return next;
+  }
+
+  const useFlat = fifths < 0 || (fifths === 0 && semitones < 0);
+  const [step, alter] = (useFlat ? SPELL_FLAT : SPELL_SHARP)[((next % 12) + 12) % 12];
   writePitch(note, step, alter, Math.floor(next / 12) - 1);
   return next;
 }

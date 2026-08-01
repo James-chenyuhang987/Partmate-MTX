@@ -6,8 +6,8 @@
  * XML 定位键 = (声部序号, 小节号, 小节内 beat, midi)——两边同源同单位。
  */
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
+import { diatonicShift, elSpelledName, findNoteEl, keyFifthsAt, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
 import { midiToNoteName } from '../vendor/sing-attune/note-name';
-import { diatonicShift, findNoteEl, keyFifthsAt, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
 
 type AnyObj = Record<string, any>;
 
@@ -68,6 +68,8 @@ function walkGraphicalNotes(osmd: OpenSheetMusicDisplay): HitNote[] {
 export class PitchCorrector {
   private doc: Document;
   private selected: Selection | null = null;
+  /** 显示用音名，直接读自 XML 实际拼写 */
+  private selectedName = '';
 
   constructor(
     private readonly osmd: OpenSheetMusicDisplay,
@@ -90,14 +92,19 @@ export class PitchCorrector {
     }
     if (!best) return false;
     this.selected = { ...best.note };
+    const el = findNoteEl(this.doc, best.note.partIndex, best.note.measureNumber, best.note.beatInMeasure, best.note.midi);
+    this.selectedName = (el && elSpelledName(el)) ?? midiToNoteName(best.note.midi);
     this.drawSelection();
     this.onSelectionChange(this.label());
     return true;
   }
 
-  /** ±半音/±12 八度（变化音级）。 */
+  /** ±半音/±12 八度。升降号拼写跟当前调号。 */
   async shift(semitones: number): Promise<void> {
-    await this.applyEdit((el) => shiftPitch(el, semitones));
+    await this.applyEdit((el) => {
+      const sel = this.selected as Selection;
+      return shiftPitch(el, semitones, keyFifthsAt(this.doc, sel.partIndex, sel.measureNumber));
+    });
   }
 
   /** ±一个音级（线/间），变化音按当前调号——OMR 认错线时的标准修法。 */
@@ -119,6 +126,7 @@ export class PitchCorrector {
     const next = edit(el);
     if (next === null) return;
     this.selected.midi = next;
+    this.selectedName = elSpelledName(el) ?? midiToNoteName(next);
     await this.rerender(serializeScoreXml(this.doc));
     this.drawSelection();
     this.onSelectionChange(this.label());
@@ -135,7 +143,7 @@ export class PitchCorrector {
 
   private label(): string {
     if (!this.selected) return '';
-    return `已选中：第 ${this.selected.measureNumber} 小节 ${midiToNoteName(this.selected.midi)}`;
+    return `已选中：第 ${this.selected.measureNumber} 小节 ${this.selectedName}`;
   }
 
   private drawSelection(): void {
