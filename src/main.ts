@@ -38,6 +38,7 @@ import { appendHistory, loadHistory, previousComparable } from './practice/histo
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
 import { flatEditorAvailable, openFlatEditor } from './scan/flat-editor';
+import { PitchCorrector } from './edit/pitch-corrector';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -306,6 +307,8 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   }
   $('export-btn').hidden = false;
   $('flat-btn').hidden = !flatEditorAvailable(); // 线上域名 Flat JS API 是付费项，隐藏
+  // 音高校正只支持未压缩 XML 源（OMR 结果与 .musicxml 都是；.mxl 请先在 MuseScore 转存）
+  $('pitch-edit-btn').hidden = !/\.(musicxml|xml)$/i.test(loadedSource.name);
   $('omr-banner').hidden = !fromOmr;
   $('omr-suspects').textContent = ''; // 扫描路径随后用服务端校验结果填充
 
@@ -509,6 +512,61 @@ function stop(): void {
   endTakeReview();
 }
 
+// ── 音高校正模式 ──────────────────────────────────────────────────────────────
+let corrector: PitchCorrector | null = null;
+let correctorOriginal: { blob: Blob; name: string; fromOmr: boolean } | null = null;
+
+async function enterPitchEdit(): Promise<void> {
+  if (!renderer || !loadedSource) return;
+  stop();
+  const xml = await loadedSource.blob.text();
+  correctorOriginal = { ...loadedSource };
+  corrector = new PitchCorrector(
+    renderer.osmd,
+    xml,
+    async (nextXml) => {
+      // 每次修改：只重渲染谱面（模型等状态在"完成"时统一重建）
+      await renderer!.load(nextXml);
+      dimOtherParts(renderer!.osmd, selectedPart);
+    },
+    (label) => { $('pitch-sel-label').textContent = label; },
+  );
+  $('pitch-toolbar').hidden = false;
+  $('pitch-sel-label').textContent = '点谱面上的音符选中（↑↓ 键=半音，Shift+↑↓=八度）';
+}
+
+async function exitPitchEdit(save: boolean): Promise<void> {
+  if (!corrector || !correctorOriginal) return;
+  const editor = corrector;
+  const original = correctorOriginal;
+  corrector = null;
+  correctorOriginal = null;
+  editor.clearSelectionOverlay();
+  $('pitch-toolbar').hidden = true;
+  if (save) {
+    const xml = editor.exportXml();
+    const name = original.name.replace(/(-校对)?\.(musicxml|xml)$/i, '') + '-校对.musicxml';
+    await loadScore(new File([xml], name, { type: 'application/xml' }), original.fromOmr);
+    $('status').textContent = '音高校正已保存——记得「导出 MusicXML」留档；节奏问题请在 MuseScore 处理';
+  } else {
+    await loadScore(new File([original.blob], original.name, { type: original.blob.type }), original.fromOmr);
+    $('status').textContent = '已放弃校正，恢复原谱';
+  }
+}
+
+$('pitch-edit-btn').addEventListener('click', () => { void enterPitchEdit(); });
+$('pe-up').addEventListener('click', () => { void corrector?.shift(1); });
+$('pe-down').addEventListener('click', () => { void corrector?.shift(-1); });
+$('pe-oct-up').addEventListener('click', () => { void corrector?.shift(12); });
+$('pe-oct-down').addEventListener('click', () => { void corrector?.shift(-12); });
+$('pe-done').addEventListener('click', () => { void exitPitchEdit(true); });
+$('pe-cancel').addEventListener('click', () => { void exitPitchEdit(false); });
+window.addEventListener('keydown', (e) => {
+  if (!corrector || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  void corrector.shift((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1));
+});
+
 // ── Click-to-seek（访谈用户点名要的"一键定位"）────────────────────────────────
 $('score').addEventListener('click', (event) => {
   if (!renderer || !cursor) return;
@@ -522,6 +580,12 @@ $('score').addEventListener('click', (event) => {
   // OSMD 渲染的 SVG 用户坐标 = 版刻单位 × unitInPixels(10) × Zoom；
   // 而 hit zones 的 boundingBox 用的是版刻单位，这里除回去。
   const scale = 10 * (renderer.osmd.Zoom || 1);
+
+  // 校正模式：点击=选音符，不定位播放
+  if (corrector) {
+    corrector.handleClick(local.x / scale, local.y / scale);
+    return;
+  }
   // 吸附到小节起点（提案交互就是"点小节定位"）：第 1 小节的命中区含
   // 谱号/拍号前缀，按 x 插值会让第一拍永远点不到，吸附后无此问题。
   const boundary = measureBoundaryFromPoint(

@@ -313,18 +313,26 @@ const server = createServer(async (req, res) => {
           res.end(JSON.stringify({ error: `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷五线谱` }));
           return;
         }
-        const data = await readFile(resultPath);
+        // 统一返回未压缩 XML（下游的在线校正/导出/Flat 都吃文本，
+        // .mxl 只是省字节，徒增一层解包）
+        let payload;
+        let ext = extname(resultPath).toLowerCase();
         let suspects = [];
         try {
-          suspects = suspectMeasures(await readResultXml(resultPath));
-        } catch { /* 校验只是提示，失败不阻断 */ }
+          const xml = await readResultXml(resultPath);
+          suspects = suspectMeasures(xml);
+          payload = Buffer.from(xml, 'utf8');
+          ext = '.musicxml';
+        } catch {
+          payload = await readFile(resultPath); // 解包失败就原样回（罕见）
+        }
         res.writeHead(200, {
           'content-type': 'application/octet-stream',
-          'x-result-ext': extname(resultPath).toLowerCase(),
+          'x-result-ext': ext,
           'x-engine': engine,
           'x-suspect-measures': suspects.join(','),
         });
-        res.end(data);
+        res.end(payload);
         return;
       } finally {
         void execFileP('rm', ['-rf', work]).catch(() => {}); // 别让 /tmp 越积越多

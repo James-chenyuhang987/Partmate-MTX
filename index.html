@@ -31,6 +31,7 @@
       </label>
       <button id="export-btn" hidden>导出 MusicXML</button>
       <button id="flat-btn" hidden title="嵌入 Flat 在线编辑器修改音符/节奏（谱子会上传到 flat.io）">在线校对</button>
+      <button id="pitch-edit-btn" hidden title="点谱面音符选中，↑↓改音高（改不了节奏——节奏错误请走 MuseScore）">校正音高</button>
       <span id="scan-progress" hidden>
         <span id="scan-bar-track"><span id="scan-bar"></span></span>
         <span id="scan-time"></span>
@@ -88,6 +89,17 @@
       </div>
       <div id="prescriptions"></div>
     </section>
+
+    <div id="pitch-toolbar" hidden>
+      <b>音高校正</b>
+      <span id="pitch-sel-label">点谱面上的音符选中（↑↓ 键=半音，Shift+↑↓=八度）</span>
+      <button id="pe-up">♯ 升半音</button>
+      <button id="pe-down">♭ 降半音</button>
+      <button id="pe-oct-up">↑ 八度</button>
+      <button id="pe-oct-down">↓ 八度</button>
+      <button id="pe-done" class="mask-go">完成</button>
+      <button id="pe-cancel">取消</button>
+    </div>
 
     <div id="score" title="点击任意小节即可定位播放"></div>
 

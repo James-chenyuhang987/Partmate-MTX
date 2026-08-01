@@ -1,0 +1,157 @@
+/**
+ * 音高校正器（控制层）：点谱面音符 → 选中高亮 → ±半音/八度 → 改底层
+ * MusicXML → OSMD 重渲染 → 重新选中。纯逻辑在 xml-pitch.ts。
+ *
+ * 命中测试走 OSMD 图形层（GraphicSheet 的图形音符 boundingBox），
+ * XML 定位键 = (声部序号, 小节号, 小节内 beat, midi)——两边同源同单位。
+ */
+import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
+import { midiToNoteName } from '../vendor/sing-attune/note-name';
+import { findNoteEl, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
+
+type AnyObj = Record<string, any>;
+
+interface Selection {
+  partIndex: number;
+  measureNumber: number;
+  beatInMeasure: number;
+  midi: number;
+}
+
+interface HitNote extends Selection {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const SEL_CLASS = 'pitch-sel';
+/** 命中半径（版刻单位）：音符头很小，允许点偏一点 */
+const HIT_RADIUS = 2.5;
+
+function walkGraphicalNotes(osmd: OpenSheetMusicDisplay): HitNote[] {
+  const anyOsmd = osmd as unknown as AnyObj;
+  const instruments: AnyObj[] = anyOsmd.Sheet?.Instruments ?? [];
+  const indexOf = new Map<AnyObj, number>(instruments.map((ins, i) => [ins, i]));
+  const out: HitNote[] = [];
+  for (const row of anyOsmd.GraphicSheet?.MeasureList ?? []) {
+    for (const gm of row ?? []) {
+      const partIndex = indexOf.get(gm?.ParentStaff?.ParentInstrument);
+      const measureNumber = gm?.parentSourceMeasure?.MeasureNumber;
+      if (partIndex === undefined || measureNumber === undefined) continue;
+      for (const se of gm?.staffEntries ?? []) {
+        for (const gve of se?.graphicalVoiceEntries ?? []) {
+          for (const gn of gve?.notes ?? []) {
+            const src = gn?.sourceNote;
+            const box = gn?.boundingBox;
+            const x = box?.absolutePosition?.x;
+            const y = box?.absolutePosition?.y;
+            if (!src?.Pitch || typeof x !== 'number' || typeof y !== 'number') continue;
+            out.push({
+              partIndex,
+              measureNumber,
+              beatInMeasure: (src.ParentVoiceEntry?.Timestamp?.RealValue ?? 0) * 4,
+              midi: src.halfTone + 12,
+              x,
+              y,
+              w: box?.size?.width ?? 1.2,
+              h: box?.size?.height ?? 1.2,
+            });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export class PitchCorrector {
+  private doc: Document;
+  private selected: Selection | null = null;
+
+  constructor(
+    private readonly osmd: OpenSheetMusicDisplay,
+    xmlText: string,
+    /** 每次修改后调用：拿新 XML 重渲染谱面（渲染完本类会自行重画选中框） */
+    private readonly rerender: (xml: string) => Promise<void>,
+    private readonly onSelectionChange: (label: string) => void,
+  ) {
+    this.doc = parseScoreXml(xmlText);
+  }
+
+  /** 点击（版刻单位坐标）。命中音符返回 true。 */
+  handleClick(unitX: number, unitY: number): boolean {
+    let best: { note: HitNote; dist: number } | null = null;
+    for (const note of walkGraphicalNotes(this.osmd)) {
+      const cx = note.x + note.w / 2;
+      const cy = note.y + note.h / 2;
+      const dist = Math.hypot(unitX - cx, unitY - cy);
+      if (dist <= HIT_RADIUS && (best === null || dist < best.dist)) best = { note, dist };
+    }
+    if (!best) return false;
+    this.selected = { ...best.note };
+    this.drawSelection();
+    this.onSelectionChange(this.label());
+    return true;
+  }
+
+  /** ±半音/±12 八度。改 XML → 重渲染 → 按新 midi 重新选中。 */
+  async shift(semitones: number): Promise<void> {
+    if (!this.selected) return;
+    const { partIndex, measureNumber, beatInMeasure, midi } = this.selected;
+    const el = findNoteEl(this.doc, partIndex, measureNumber, beatInMeasure, midi);
+    if (!el) {
+      this.onSelectionChange('定位失败：换个音符试试');
+      return;
+    }
+    const next = shiftPitch(el, semitones);
+    if (next === null) return;
+    this.selected.midi = next;
+    await this.rerender(serializeScoreXml(this.doc));
+    this.drawSelection();
+    this.onSelectionChange(this.label());
+  }
+
+  exportXml(): string {
+    return serializeScoreXml(this.doc);
+  }
+
+  clearSelectionOverlay(): void {
+    const svg = (this.osmd as unknown as AnyObj).container?.querySelector?.('svg');
+    svg?.querySelectorAll(`.${SEL_CLASS}`).forEach((el: Element) => el.remove());
+  }
+
+  private label(): string {
+    if (!this.selected) return '';
+    return `已选中：第 ${this.selected.measureNumber} 小节 ${midiToNoteName(this.selected.midi)}`;
+  }
+
+  private drawSelection(): void {
+    this.clearSelectionOverlay();
+    if (!this.selected) return;
+    const anyOsmd = this.osmd as unknown as AnyObj;
+    const svg: SVGSVGElement | null = anyOsmd.container?.querySelector?.('svg') ?? null;
+    if (!svg) return;
+    const { partIndex, measureNumber, beatInMeasure, midi } = this.selected;
+    // 重渲染后 bbox 会变，按逻辑键重新找图形音符
+    const hit = walkGraphicalNotes(this.osmd).find(
+      (n) => n.partIndex === partIndex && n.measureNumber === measureNumber
+        && Math.abs(n.beatInMeasure - beatInMeasure) < 0.01 && n.midi === midi,
+    );
+    if (!hit) return;
+    const scale = 10 * (anyOsmd.Zoom || 1);
+    const pad = 0.6;
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('class', SEL_CLASS);
+    rect.setAttribute('x', String((hit.x - pad) * scale));
+    rect.setAttribute('y', String((hit.y - pad) * scale));
+    rect.setAttribute('width', String((hit.w + 2 * pad) * scale));
+    rect.setAttribute('height', String((hit.h + 2 * pad) * scale));
+    rect.setAttribute('fill', 'rgba(122,77,190,0.25)');
+    rect.setAttribute('stroke', '#7a4dbe');
+    rect.setAttribute('stroke-width', '1.5');
+    rect.setAttribute('rx', '3');
+    rect.setAttribute('pointer-events', 'none');
+    svg.append(rect);
+  }
+}
