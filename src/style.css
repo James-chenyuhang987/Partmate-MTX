@@ -155,6 +155,10 @@ button:hover { background: #f0f0f0; }
 .mask-toolbar button { padding: 0.25rem 0.6rem; }
 .mask-brushes button.active { background: #7a4dbe; color: #fff; border-color: #7a4dbe; }
 .mask-go { background: #7a4dbe; color: #fff; border-color: #7a4dbe; }
+.flat-panel { width: min(96vw, 1100px); height: 92vh; }
+.flat-container { flex: 1; min-height: 0; }
+.flat-container iframe { width: 100%; height: 100%; border: 0; }
+
 .mask-canvas-wrap { overflow: auto; }
 .mask-canvas-wrap canvas {
   display: block;

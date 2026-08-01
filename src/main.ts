@@ -37,6 +37,7 @@ import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } 
 import { appendHistory, loadHistory, previousComparable } from './practice/history';
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
+import { openFlatEditor } from './scan/flat-editor';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -304,6 +305,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
     loadedSource = { blob: source, name: (source as File).name ?? 'score.musicxml', fromOmr };
   }
   $('export-btn').hidden = false;
+  $('flat-btn').hidden = false;
   $('omr-banner').hidden = !fromOmr;
   $('omr-suspects').textContent = ''; // 扫描路径随后用服务端校验结果填充
 
@@ -807,6 +809,18 @@ $('demo-source').addEventListener('change', (e) => {
 });
 $<HTMLInputElement>('demo-offset').addEventListener('input', (e) => {
   if (demoTrack) demoTrack.offsetS = Number((e.target as HTMLInputElement).value) || 0;
+});
+
+// 在线校对：Flat 编辑器改完 → 修订版直接回到检测管线（校对横幅解除）
+$('flat-btn').addEventListener('click', () => {
+  if (!loadedSource) return;
+  stop();
+  void openFlatEditor(loadedSource.blob, loadedSource.name).then((corrected) => {
+    if (!corrected) return;
+    void loadScore(corrected, false).then(() => {
+      $('status').textContent = '校对完成，已加载修订版——记得「导出 MusicXML」留档';
+    }).catch((err) => { $('status').textContent = `修订版加载失败：${err}`; });
+  });
 });
 
 $('export-btn').addEventListener('click', () => {

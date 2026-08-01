@@ -11,6 +11,7 @@
     "omr": "node server/omr-server.mjs"
   },
   "dependencies": {
+    "flat-embed": "^2.12.1",
     "opensheetmusicdisplay": "^1.8.0",
     "pitchy": "^4.1.0"
   },
