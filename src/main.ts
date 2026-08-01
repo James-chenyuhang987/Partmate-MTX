@@ -37,7 +37,7 @@ import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } 
 import { appendHistory, loadHistory, previousComparable } from './practice/history';
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
-import { openFlatEditor } from './scan/flat-editor';
+import { flatEditorAvailable, openFlatEditor } from './scan/flat-editor';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -305,7 +305,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
     loadedSource = { blob: source, name: (source as File).name ?? 'score.musicxml', fromOmr };
   }
   $('export-btn').hidden = false;
-  $('flat-btn').hidden = false;
+  $('flat-btn').hidden = !flatEditorAvailable(); // 线上域名 Flat JS API 是付费项，隐藏
   $('omr-banner').hidden = !fromOmr;
   $('omr-suspects').textContent = ''; // 扫描路径随后用服务端校验结果填充
 

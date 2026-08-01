@@ -17,6 +17,24 @@ function appId(): string | undefined {
   return localStorage.getItem('partmate.flat-app-id') ?? (FLAT_APP_ID || undefined);
 }
 
+/**
+ * Flat 的 JS API 在生产域名要付费 Embed 计划（FEATURE_NOT_AVAILABLE），
+ * localhost 开发不受限——校对是团队的活，本地用足够；
+ * 若日后购买计划或换 appId，配置 localStorage 'partmate.flat-app-id' 即自动启用。
+ */
+export function flatEditorAvailable(): boolean {
+  const host = location.hostname;
+  return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1'
+    || localStorage.getItem('partmate.flat-app-id') !== null;
+}
+
+/** flat SDK 的 rejection 常是 {code, message} 对象，别让它变成 [object Object] */
+function errText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'object' && err !== null) return JSON.stringify(err);
+  return String(err);
+}
+
 export function openFlatEditor(source: Blob, name: string): Promise<File | null> {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
@@ -62,7 +80,7 @@ export function openFlatEditor(source: Blob, name: string): Promise<File | null>
           close(new File([xml], `${base}-校对.musicxml`, { type: 'application/xml' }));
         } catch (err) {
           busy = false;
-          alert(`导出失败：${err instanceof Error ? err.message : err}`);
+          alert(`导出失败：${errText(err)}`);
         }
       }
     });
@@ -75,7 +93,7 @@ export function openFlatEditor(source: Blob, name: string): Promise<File | null>
         await embed.loadMusicXML(isXml ? new TextDecoder().decode(bytes) : bytes);
       } catch (err) {
         close(null);
-        alert(`在线编辑器加载失败：${err instanceof Error ? err.message : err}\n（线上域名需要配置 Flat App ID，或改用 MuseScore 校对）`);
+        alert(`在线编辑器加载失败：${errText(err)}\n（域名需在 flat.io App 的 Embed 白名单里，或改用 MuseScore 校对）`);
       }
     })();
   });
