@@ -11,7 +11,7 @@
  */
 import Embed from 'flat-embed';
 
-const FLAT_APP_ID = ''; // 线上部署前填 flat.io 注册的 App ID
+const FLAT_APP_ID = '6a6daf0c4eb7a389e1db357d'; // flat.io App（白名单：partmate.bnds.fun）
 
 function appId(): string | undefined {
   return localStorage.getItem('partmate.flat-app-id') ?? (FLAT_APP_ID || undefined);
