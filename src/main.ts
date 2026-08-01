@@ -36,6 +36,7 @@ import { analyzeBias } from './pitch/bias';
 import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
 import { appendHistory, loadHistory, previousComparable } from './practice/history';
 import { DemoTrack } from './audio/demo-track';
+import { openMaskEditor } from './scan/mask-editor';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
 import './style.css';
@@ -681,7 +682,15 @@ $('sample-btn').addEventListener('click', () => {
 $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
   const file = (e.target as HTMLInputElement).files?.[0];
   (e.target as HTMLInputElement).value = '';
-  if (file) void scanImport(file);
+  if (!file) return;
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    void scanImport(file); // PDF 不走涂抹（Audiveris 自己处理多页）
+    return;
+  }
+  // 图片先过涂抹遮罩：把标题/手写/印章等干扰项涂掉再识别
+  void openMaskEditor(file).then((masked) => {
+    if (masked) void scanImport(masked);
+  });
 });
 
 /** 各引擎的初始预估（秒）——只在没有历史数据时使用 */

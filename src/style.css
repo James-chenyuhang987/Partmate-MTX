@@ -123,6 +123,47 @@ button:hover { background: #f0f0f0; }
 }
 .rx-card p { margin: 0.3rem 0; color: #555; }
 
+/* 涂抹遮罩编辑器 */
+.mask-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.mask-panel {
+  background: #fff;
+  border-radius: 8px;
+  max-width: min(96vw, 1000px);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mask-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  border-bottom: 1px solid #ddd;
+  font-size: 0.85rem;
+}
+.mask-toolbar button { padding: 0.25rem 0.6rem; }
+.mask-brushes button.active { background: #7a4dbe; color: #fff; border-color: #7a4dbe; }
+.mask-go { background: #7a4dbe; color: #fff; border-color: #7a4dbe; }
+.mask-canvas-wrap { overflow: auto; }
+.mask-canvas-wrap canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none; /* 触屏涂抹不滚动页面 */
+}
+
 #phrases { list-style: none; padding: 0; margin: 0; font-size: 0.9rem; }
 #phrases li { padding: 0.25rem 0; border-bottom: 1px solid #eee; }
 #phrases li[data-verdict="ok"] { color: #2e7d32; }
