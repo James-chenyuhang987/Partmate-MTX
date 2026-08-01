@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNoteEl, noteElMidi, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
+import { alterForLetter, diatonicShift, findNoteEl, keyFifthsAt, noteElMidi, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
 
 /** 一个声部两小节：m1 有双 voice（backup）+ chord；m2 两个同音 C4 在不同拍 */
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -43,6 +43,44 @@ describe('xml-pitch', () => {
   it('returns null when off by more than a beat', () => {
     const doc = parseScoreXml(XML);
     expect(findNoteEl(doc, 0, 2, 3.5, 63)).toBeNull(); // D#4 在 beat 1，差 2.5 拍
+  });
+
+  it('alterForLetter follows key signature order', () => {
+    expect(alterForLetter('B', -1)).toBe(-1); // F 大调：B♭
+    expect(alterForLetter('E', -1)).toBe(0);
+    expect(alterForLetter('E', -2)).toBe(-1); // B♭ 大调：B♭ E♭
+    expect(alterForLetter('F', 2)).toBe(1); // D 大调：F♯ C♯
+    expect(alterForLetter('G', 2)).toBe(0);
+  });
+
+  it('diatonic shift moves by scale step: do 上去就是 re，不出升降号', () => {
+    const doc = parseScoreXml(XML);
+    const c4 = findNoteEl(doc, 0, 2, 0, 60)!;
+    expect(diatonicShift(c4, 1, 0)).toBe(62); // C 大调 C4→D4
+    expect(c4.querySelector('pitch > alter')).toBeNull();
+    expect(diatonicShift(c4, 1, 0)).toBe(64); // D4→E4
+    expect(diatonicShift(c4, 1, 0)).toBe(65); // E4→F4（自然半音，仍无升降）
+  });
+
+  it('diatonic shift respects key signature and octave wrap', () => {
+    const doc = parseScoreXml(XML);
+    const c4 = findNoteEl(doc, 0, 2, 0, 60)!;
+    // F 大调（fifths=-1）里从 A 上移 → B♭
+    diatonicShift(c4, 1, -1); // C→D
+    diatonicShift(c4, 1, -1); // D→E
+    diatonicShift(c4, 1, -1); // E→F
+    diatonicShift(c4, 1, -1); // F→G
+    diatonicShift(c4, 1, -1); // G→A
+    expect(diatonicShift(c4, 1, -1)).toBe(70); // A→B♭
+    expect(c4.querySelector('pitch > alter')?.textContent).toBe('-1');
+    expect(diatonicShift(c4, 1, -1)).toBe(72); // B♭→C5，跨八度
+    expect(c4.querySelector('pitch > octave')?.textContent).toBe('5');
+    expect(diatonicShift(c4, -1, -1)).toBe(70); // 下行回 B♭
+  });
+
+  it('keyFifthsAt walks measures for the latest key', () => {
+    const doc = parseScoreXml(XML);
+    expect(keyFifthsAt(doc, 0, 2)).toBe(0); // fixture 无调号声明 → 0
   });
 
   it('shiftPitch rewrites step/alter/octave and survives round-trip', () => {

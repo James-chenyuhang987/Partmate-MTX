@@ -93,17 +93,55 @@ export function findNoteEl(
   return best !== null && best.dist <= 1 ? best.el : null;
 }
 
-/** 音高平移（半音数），回写 pitch 并清掉显示用 accidental。成功返回新 midi。 */
-export function shiftPitch(note: Element, semitones: number): number | null {
-  const midi = noteElMidi(note);
-  if (midi === null) return null;
-  const next = midi + semitones;
-  if (next < 12 || next > 108) return null; // C0–C8 之外拒绝
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+/** 升号进入顺序 F C G D A E B；降号顺序是它的倒序 */
+const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
 
+/** 该音名在给定调号（fifths）下的默认变化音 */
+export function alterForLetter(letter: string, fifths: number): number {
+  if (fifths > 0) return SHARP_ORDER.slice(0, fifths).includes(letter) ? 1 : 0;
+  if (fifths < 0) return [...SHARP_ORDER].reverse().slice(0, -fifths).includes(letter) ? -1 : 0;
+  return 0;
+}
+
+/** 目标小节生效的调号（fifths）：从头走到该小节取最近声明。 */
+export function keyFifthsAt(doc: Document, partIndex: number, measureNumber: string | number): number {
+  const part = doc.querySelectorAll('part')[partIndex];
+  let fifths = 0;
+  if (!part) return fifths;
+  for (const m of [...part.querySelectorAll(':scope > measure')]) {
+    const f = Number(m.querySelector('attributes > key > fifths')?.textContent);
+    if (Number.isFinite(f)) fifths = f;
+    if (m.getAttribute('number') === String(measureNumber)) break;
+  }
+  return fifths;
+}
+
+/**
+ * 音级平移（上/下移一条线或间）：音名走 C-D-E-F-G-A-B 循环，
+ * 变化音按调号取默认——OMR 认错线/间时的标准修法，do 上去就是 re。
+ * 成功返回新 midi。
+ */
+export function diatonicShift(note: Element, direction: 1 | -1, fifths: number): number | null {
+  const pitch = note.querySelector(':scope > pitch');
+  const step = pitch?.querySelector('step')?.textContent ?? '';
+  const octave = Number(pitch?.querySelector('octave')?.textContent);
+  const idx = LETTERS.indexOf(step);
+  if (!pitch || idx < 0 || !Number.isFinite(octave)) return null;
+
+  const nextIdx = idx + direction;
+  const newLetter = LETTERS[((nextIdx % 7) + 7) % 7];
+  const newOctave = octave + Math.floor(nextIdx / 7);
+  const newAlter = alterForLetter(newLetter, fifths);
+  const midi = 12 * (newOctave + 1) + STEP_SEMITONE[newLetter] + newAlter;
+  if (midi < 12 || midi > 108) return null;
+
+  writePitch(note, newLetter, newAlter, newOctave);
+  return midi;
+}
+
+function writePitch(note: Element, step: string, alter: number, octave: number): void {
   const pitch = note.querySelector(':scope > pitch') as Element;
-  const [step, alter] = SPELL[((next % 12) + 12) % 12];
-  const octave = Math.floor(next / 12) - 1;
-
   const doc = note.ownerDocument;
   const set = (tag: string, value: string | null): void => {
     let el = pitch.querySelector(tag);
@@ -124,5 +162,16 @@ export function shiftPitch(note: Element, semitones: number): number | null {
   set('alter', alter === 0 ? null : String(alter));
   set('octave', String(octave));
   note.querySelector(':scope > accidental')?.remove();
+}
+
+/** 音高平移（半音数），回写 pitch 并清掉显示用 accidental。成功返回新 midi。 */
+export function shiftPitch(note: Element, semitones: number): number | null {
+  const midi = noteElMidi(note);
+  if (midi === null) return null;
+  const next = midi + semitones;
+  if (next < 12 || next > 108) return null; // C0–C8 之外拒绝
+
+  const [step, alter] = SPELL[((next % 12) + 12) % 12];
+  writePitch(note, step, alter, Math.floor(next / 12) - 1);
   return next;
 }

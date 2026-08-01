@@ -555,6 +555,8 @@ async function exitPitchEdit(save: boolean): Promise<void> {
 }
 
 $('pitch-edit-btn').addEventListener('click', () => { void enterPitchEdit(); });
+$('pe-step-up').addEventListener('click', () => { void corrector?.shiftStep(1); });
+$('pe-step-down').addEventListener('click', () => { void corrector?.shiftStep(-1); });
 $('pe-up').addEventListener('click', () => { void corrector?.shift(1); });
 $('pe-down').addEventListener('click', () => { void corrector?.shift(-1); });
 $('pe-oct-up').addEventListener('click', () => { void corrector?.shift(12); });
@@ -564,7 +566,11 @@ $('pe-cancel').addEventListener('click', () => { void exitPitchEdit(false); });
 window.addEventListener('keydown', (e) => {
   if (!corrector || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
-  void corrector.shift((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1));
+  const dir = e.key === 'ArrowUp' ? 1 : -1;
+  // 默认=音级（OMR 认错线的标准修法）；Shift=八度；Alt=半音
+  if (e.shiftKey) void corrector.shift(dir * 12);
+  else if (e.altKey) void corrector.shift(dir);
+  else void corrector.shiftStep(dir as 1 | -1);
 });
 
 // ── Click-to-seek（访谈用户点名要的"一键定位"）────────────────────────────────

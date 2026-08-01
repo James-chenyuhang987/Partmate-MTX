@@ -7,7 +7,7 @@
  */
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import { midiToNoteName } from '../vendor/sing-attune/note-name';
-import { findNoteEl, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
+import { diatonicShift, findNoteEl, keyFifthsAt, parseScoreXml, serializeScoreXml, shiftPitch } from './xml-pitch';
 
 type AnyObj = Record<string, any>;
 
@@ -95,8 +95,20 @@ export class PitchCorrector {
     return true;
   }
 
-  /** ±半音/±12 八度。改 XML → 重渲染 → 按新 midi 重新选中。 */
+  /** ±半音/±12 八度（变化音级）。 */
   async shift(semitones: number): Promise<void> {
+    await this.applyEdit((el) => shiftPitch(el, semitones));
+  }
+
+  /** ±一个音级（线/间），变化音按当前调号——OMR 认错线时的标准修法。 */
+  async shiftStep(direction: 1 | -1): Promise<void> {
+    await this.applyEdit((el) => {
+      const sel = this.selected as Selection;
+      return diatonicShift(el, direction, keyFifthsAt(this.doc, sel.partIndex, sel.measureNumber));
+    });
+  }
+
+  private async applyEdit(edit: (el: Element) => number | null): Promise<void> {
     if (!this.selected) return;
     const { partIndex, measureNumber, beatInMeasure, midi } = this.selected;
     const el = findNoteEl(this.doc, partIndex, measureNumber, beatInMeasure, midi);
@@ -104,7 +116,7 @@ export class PitchCorrector {
       this.onSelectionChange('定位失败：换个音符试试');
       return;
     }
-    const next = shiftPitch(el, semitones);
+    const next = edit(el);
     if (next === null) return;
     this.selected.midi = next;
     await this.rerender(serializeScoreXml(this.doc));
