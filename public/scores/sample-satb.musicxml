@@ -12,112 +12,112 @@
 <measure number="1">
 <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
 <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>80</per-minute></metronome></direction-type><sound tempo="80"/></direction>
-<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>长</text></lyric></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>亭</text></lyric></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>外</text></lyric></note>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>古</text></lyric></note>
 </measure>
 <measure number="2">
-<note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>道</text></lyric></note>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>边</text></lyric></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>芳</text></lyric></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>草</text></lyric></note>
 </measure>
 <measure number="3">
-<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>碧</text></lyric></note>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>连</text></lyric></note>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>天</text></lyric></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>晚</text></lyric></note>
 </measure>
 <measure number="4">
-<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>风</text></lyric></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>拂</text></lyric></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>柳</text></lyric></note>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>笛</text></lyric></note>
 </measure>
 </part>
 <part id="P2">
 <measure number="1">
 <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
 <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>80</per-minute></metronome></direction-type><sound tempo="80"/></direction>
-<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>长</text></lyric></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>亭</text></lyric></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>外</text></lyric></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>古</text></lyric></note>
 </measure>
 <measure number="2">
-<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>道</text></lyric></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>边</text></lyric></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>芳</text></lyric></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>草</text></lyric></note>
 </measure>
 <measure number="3">
-<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>碧</text></lyric></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>连</text></lyric></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>天</text></lyric></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>晚</text></lyric></note>
 </measure>
 <measure number="4">
-<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>风</text></lyric></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>拂</text></lyric></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>柳</text></lyric></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>笛</text></lyric></note>
 </measure>
 </part>
 <part id="P3">
 <measure number="1">
 <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes>
 <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>80</per-minute></metronome></direction-type><sound tempo="80"/></direction>
-<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>长</text></lyric></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>亭</text></lyric></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>外</text></lyric></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>古</text></lyric></note>
 </measure>
 <measure number="2">
-<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>道</text></lyric></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>边</text></lyric></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>芳</text></lyric></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>草</text></lyric></note>
 </measure>
 <measure number="3">
-<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>碧</text></lyric></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>连</text></lyric></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>天</text></lyric></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>晚</text></lyric></note>
 </measure>
 <measure number="4">
-<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>风</text></lyric></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>拂</text></lyric></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>柳</text></lyric></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>笛</text></lyric></note>
 </measure>
 </part>
 <part id="P4">
 <measure number="1">
 <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
 <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>80</per-minute></metronome></direction-type><sound tempo="80"/></direction>
-<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>长</text></lyric></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>亭</text></lyric></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>外</text></lyric></note>
+<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>古</text></lyric></note>
 </measure>
 <measure number="2">
-<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>道</text></lyric></note>
+<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>边</text></lyric></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>芳</text></lyric></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>草</text></lyric></note>
 </measure>
 <measure number="3">
-<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>碧</text></lyric></note>
+<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>连</text></lyric></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>天</text></lyric></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>晚</text></lyric></note>
 </measure>
 <measure number="4">
-<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>G</step><octave>2</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
-<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>风</text></lyric></note>
+<note><pitch><step>G</step><octave>2</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>拂</text></lyric></note>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>柳</text></lyric></note>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>笛</text></lyric></note>
 </measure>
 </part>
 </score-partwise>

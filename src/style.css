@@ -311,6 +311,28 @@ input[type="checkbox"] { accent-color: var(--brass); }
   cursor: pointer;
   box-shadow: 0 6px 22px rgba(41, 36, 28, 0.10);
 }
+/* 歌词行（提案"歌词 + 滚动音高条"视图，给不识谱团员） */
+#lyric-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  overflow: hidden;
+  white-space: nowrap;
+  margin-top: 0.7rem;
+  padding: 0.4rem 0.75rem;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--muted-fg);
+  background: var(--card-2);
+  border-radius: 8px;
+}
+#lyric-line .past { opacity: 0.35; }
+#lyric-line .current {
+  color: var(--brass-deep);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
 /* 调音器仪表：镶在纸面上的深色屏 */
 #pitch-graph {
   height: 170px;

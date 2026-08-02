@@ -358,6 +358,35 @@ function selectPart(part: string): void {
   applyMixerDefaults();
   if (renderer?.loaded) dimOtherParts(renderer.osmd, part);
   if (model) updateTaskCard();
+  // 歌词行（不识谱团员的主视图）：本声部有歌词才显示
+  lyricNotes = partNotes.filter((n) => n.lyric);
+  lastLyricIdx = -2;
+  $('lyric-line').hidden = lyricNotes.length === 0;
+  if (lyricNotes.length > 0) updateLyricLine(0);
+}
+
+// ── 歌词行 ────────────────────────────────────────────────────────────────────
+let lyricNotes: NoteModel[] = [];
+let lastLyricIdx = -2;
+
+function updateLyricLine(beat: number): void {
+  if (lyricNotes.length === 0) return;
+  let idx = -1;
+  for (let i = 0; i < lyricNotes.length; i++) {
+    if (lyricNotes[i].beat_start <= beat) idx = i;
+    else break;
+  }
+  if (idx === lastLyricIdx) return;
+  lastLyricIdx = idx;
+  const line = $('lyric-line');
+  line.textContent = '';
+  for (let i = Math.max(0, idx - 2); i < Math.min(lyricNotes.length, Math.max(0, idx) + 9); i++) {
+    const span = document.createElement('span');
+    span.textContent = lyricNotes[i].lyric as string;
+    if (i < idx) span.className = 'past';
+    else if (i === idx) span.className = 'current';
+    line.append(span);
+  }
 }
 
 // autoResize 已关（它会在背后重渲染、抹掉遮罩）；缩放重渲染在这里统一做
@@ -498,6 +527,7 @@ function tick(): void {
     return;
   }
   cursor.seekToBeat(beat);
+  updateLyricLine(beat);
   if (mic.running) liveGraph?.tick(playbackSec()); // 只听不唱时不滚动
   rafId = requestAnimationFrame(tick);
 }
@@ -650,6 +680,25 @@ function octaveNormalize(midi: number, refMidi: number): number {
   return midi + 12 * Math.round((refMidi - midi) / 12);
 }
 
+/** 提案硬性前置：跟唱必须戴耳机（外放会让麦克风收到伴奏，判定全偏）。 */
+let headphonesConfirmed = false;
+
+async function ensureHeadphones(): Promise<boolean> {
+  if (headphonesConfirmed) return true;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (devices.some((d) => d.kind === 'audiooutput'
+      && /head|airpod|buds|earphone|bluetooth|耳机/i.test(d.label))) {
+      headphonesConfirmed = true;
+      return true;
+    }
+  } catch { /* 枚举不可用就走人工确认 */ }
+  headphonesConfirmed = window.confirm(
+    '跟唱前请先戴上耳机 🎧\n\n外放时麦克风会收到伴奏声，音准判定会全部失真。\n已经戴好耳机了吗？',
+  );
+  return headphonesConfirmed;
+}
+
 async function toggleMic(): Promise<void> {
   const btn = $<HTMLButtonElement>('mic-btn');
   if (mic.running) {
@@ -657,6 +706,7 @@ async function toggleMic(): Promise<void> {
     endTakeReview();
     return;
   }
+  if (!(await ensureHeadphones())) return;
 
   $('pitch-graph').hidden = false;
   if (liveGraph === null) {
