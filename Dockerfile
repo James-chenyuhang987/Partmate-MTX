@@ -27,7 +27,8 @@ ADD https://github.com/tesseract-ocr/tessdata_fast/raw/main/chi_sim.traineddata 
 ENV TESSDATA_PREFIX=/usr/share/tessdata
 
 WORKDIR /app
-COPY server/omr-server.mjs server/
+# 整个 server 目录（曾因只 COPY 单文件，新增模块进不去镜像导致容器起不来）
+COPY server/ server/
 COPY --from=build /app/dist dist/
 
 ENV HOST=0.0.0.0 DIST_DIR=/app/dist
