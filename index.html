@@ -68,6 +68,10 @@
       <button id="loop-clear-btn" hidden>取消循环</button>
       <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
       <span id="calib-status"></span>
+      <label title="填名字后，每次跟唱的逐小节成绩会汇入指挥端热力图">名字
+        <input type="text" id="member-name" placeholder="团员姓名" style="width:6em" />
+      </label>
+      <button id="conductor-btn">指挥端</button>
     </section>
 
     <section id="mixer-panel">
@@ -109,6 +113,11 @@
     <section id="feedback">
       <h2>乐句反馈</h2>
       <ul id="phrases"></ul>
+    </section>
+
+    <section id="conductor" hidden>
+      <h2>全团掌握度热力图 <button id="conductor-refresh">刷新</button></h2>
+      <div id="heatmap"></div>
     </section>
 
     <section id="history" hidden>

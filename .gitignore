@@ -19,3 +19,6 @@ desktop.ini
 *.swp
 *.swo
 *~
+
+# 指挥端 ScoreMatrix 本地数据
+data/

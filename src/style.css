@@ -123,6 +123,46 @@ button:hover { background: #f0f0f0; }
 }
 .rx-card p { margin: 0.3rem 0; color: #555; }
 
+/* 指挥端热力图（色阶借鉴 base44 版） */
+#conductor h2 { display: flex; align-items: center; gap: 0.6rem; font-size: 1rem; }
+.hm-info { font-size: 0.85rem; color: #666; margin: 0.2rem 0; }
+.hm-scroll { overflow-x: auto; }
+.hm-table { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.hm-table td {
+  min-width: 28px;
+  height: 28px;
+  text-align: center;
+  border-radius: 4px;
+  border: 2px solid #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+.hm-table tr td:first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  font-weight: 600;
+  text-align: left;
+  padding-right: 0.5rem;
+  cursor: default;
+}
+.hm-table tr:first-child td { color: #888; font-weight: 400; cursor: default; }
+.hm-5 { background: #2e9e44; color: #fff; }
+.hm-4 { background: #9ed8a8; }
+.hm-3 { background: #f3dd8e; }
+.hm-2 { background: #eeb44f; }
+.hm-1 { background: #d9534f; color: #fff; }
+.hm-0 { background: #eee; color: #aaa; cursor: default; }
+.hm-detail { min-height: 1.4em; font-size: 0.88rem; color: #444; margin: 0.4rem 0; }
+.hm-weakest { font-size: 0.88rem; margin: 0.3rem 0; }
+.hm-tip {
+  font-size: 0.88rem;
+  background: #eef7ef;
+  border: 1px solid #bfe0c4;
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+}
+
 /* 涂抹遮罩编辑器 */
 .mask-overlay {
   position: fixed;

@@ -35,6 +35,8 @@ import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
 import { appendHistory, loadHistory, previousComparable } from './practice/history';
+import { measureScores } from './practice/measure-scores';
+import { renderHeatmap } from './conductor/heatmap-view';
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
 import { PitchCorrector } from './edit/pitch-corrector';
@@ -151,6 +153,19 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   const retestText = takeGuideLevel === 'none'
     ? `无引导复测：${retestPassed(stats.within50Pct) ? '✅ 通过' : '❌ 未通过'} · `
     : '';
+  // 上报指挥端 ScoreMatrix（填了名字才报；失败静默，不打断练习）
+  if (record && model) {
+    const name = $<HTMLInputElement>('member-name').value.trim();
+    const scores = measureScores(frames, measureStarts, model.total_beats);
+    if (name && Object.keys(scores).length > 0) {
+      void fetch('/api/report', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ memberName: name, pieceTitle: model.title, part: selectedPart, scores }),
+      }).catch(() => { /* 离线/服务未起：跳过 */ });
+    }
+  }
+
   // 前后对比 + 历史记录（调试渲染不入库）
   let deltaText = '';
   if (record && model) {
@@ -908,6 +923,28 @@ $<HTMLSelectElement>('guide-level').addEventListener('change', (e) => {
   activeRaisePart = null; // 手动切档退出对抗模式
   applyMixerDefaults();
 });
+
+// ── 指挥端热力图 ──────────────────────────────────────────────────────────────
+const nameInput = $<HTMLInputElement>('member-name');
+nameInput.value = localStorage.getItem('partmate.member-name') ?? '';
+nameInput.addEventListener('input', () => {
+  localStorage.setItem('partmate.member-name', nameInput.value.trim());
+});
+
+function refreshHeatmap(): void {
+  if (!model) {
+    $('heatmap').textContent = '先加载谱子';
+    return;
+  }
+  void renderHeatmap($('heatmap'), model.title, Math.max(...measureStarts.keys(), 1));
+}
+
+$('conductor-btn').addEventListener('click', () => {
+  const panel = $('conductor');
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) refreshHeatmap();
+});
+$('conductor-refresh').addEventListener('click', refreshHeatmap);
 
 // ── 延迟校准 ──────────────────────────────────────────────────────────────────
 function showCalibStatus(): void {

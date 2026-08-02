@@ -258,10 +258,88 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
+// ── 指挥端 ScoreMatrix（数据模型借鉴 base44 版 sing-part-mate）───────────────
+// 行：{ memberName, pieceTitle, part, measure, score, updatedAt }
+// 更新按提案能力模型：EWMA 新值 = 0.7×旧值 + 0.3×本次
+const DATA_DIR = process.env.DATA_DIR ?? join(process.cwd(), 'data');
+const MATRIX_PATH = join(DATA_DIR, 'score-matrix.json');
+const EWMA_OLD = 0.7;
+
+const matrix = new Map(); // key: member|piece|part|measure → row
+try {
+  const rows = JSON.parse(await readFile(MATRIX_PATH, 'utf8'));
+  for (const r of rows) matrix.set(`${r.memberName}|${r.pieceTitle}|${r.part}|${r.measure}`, r);
+  console.log(`[matrix] loaded ${matrix.size} rows`);
+} catch { /* 首次运行无文件 */ }
+
+async function saveMatrix() {
+  await execFileP('mkdir', ['-p', DATA_DIR]);
+  await writeFile(MATRIX_PATH, JSON.stringify([...matrix.values()]));
+}
+
+function handleReport(body) {
+  const { memberName, pieceTitle, part, scores } = body;
+  if (typeof memberName !== 'string' || !memberName.trim()
+    || typeof pieceTitle !== 'string' || typeof part !== 'string'
+    || typeof scores !== 'object' || scores === null) {
+    return { ok: false, error: '缺字段：memberName/pieceTitle/part/scores' };
+  }
+  const name = memberName.trim().slice(0, 40);
+  let updated = 0;
+  for (const [m, raw] of Object.entries(scores)) {
+    const measure = Number(m);
+    const score = Number(raw);
+    if (!Number.isFinite(measure) || !Number.isFinite(score)) continue;
+    const key = `${name}|${pieceTitle}|${part}|${measure}`;
+    const prev = matrix.get(key);
+    const next = prev ? Math.round(EWMA_OLD * prev.score + (1 - EWMA_OLD) * score) : Math.round(score);
+    matrix.set(key, {
+      memberName: name, pieceTitle, part, measure,
+      score: Math.max(0, Math.min(100, next)),
+      updatedAt: new Date().toISOString(),
+    });
+    updated++;
+  }
+  return { ok: true, updated };
+}
+
+function buildHeatmap(pieceTitle) {
+  const rows = [...matrix.values()].filter((r) => r.pieceTitle === pieceTitle);
+  const parts = {};   // part → measure → 平均分
+  const members = {}; // part → measure → [{name, score}]（升序=最弱在前）
+  const names = new Set();
+  for (const r of rows) {
+    names.add(r.memberName);
+    ((members[r.part] ??= {})[r.measure] ??= []).push({ name: r.memberName, score: r.score });
+  }
+  for (const [part, byMeasure] of Object.entries(members)) {
+    parts[part] = {};
+    for (const [m, list] of Object.entries(byMeasure)) {
+      parts[part][m] = Math.round(list.reduce((s, x) => s + x.score, 0) / list.length);
+      list.sort((a, b) => a.score - b.score);
+    }
+  }
+  return { parts, members, memberCount: names.size, rowCount: rows.length };
+}
+
 let busy = false;
 
 const server = createServer(async (req, res) => {
   try {
+    if (req.method === 'POST' && req.url === '/api/report') {
+      const body = JSON.parse((await readBody(req)).toString('utf8'));
+      const result = handleReport(body);
+      if (result.ok) await saveMatrix();
+      res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(result));
+      return;
+    }
+    if (req.method === 'GET' && req.url?.startsWith('/api/heatmap')) {
+      const piece = new URL(req.url, 'http://x').searchParams.get('piece') ?? '';
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(buildHeatmap(piece)));
+      return;
+    }
     if (req.method === 'GET' && req.url === '/api/omr/status') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ engine: await detectEngine() }));
