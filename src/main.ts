@@ -194,12 +194,20 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   $('review').hidden = false;
   renderReview($<HTMLCanvasElement>('review-canvas'), frames, partNotes);
 
-  renderPrescriptions(buildPrescriptions({
+  const rx = buildPrescriptions({
     entries,
     biasSpans,
     within50Pct: stats.within50Pct,
     worstMeasure: stats.worstMeasure,
-  }));
+  });
+  renderPrescriptions(rx);
+
+  // 推进五步流程（语义照 base44 版 getLoopStep）
+  if (record) {
+    if (takeGuideLevel === 'none') loopStep = retestPassed(stats.within50Pct) ? 5 : 4;
+    else loopStep = rx.length > 0 ? 3 : 2;
+    updateTaskCard();
+  }
 }
 
 /** 结束录制；帧数够就渲染复盘。 */
@@ -216,7 +224,7 @@ function renderHistoryList(): void {
   const list = loadHistory();
   const ul = $('history-list');
   ul.innerHTML = '';
-  $('history').hidden = list.length === 0;
+  $('history-empty').hidden = list.length > 0;
   for (const r of [...list].reverse().slice(0, 20)) {
     const li = document.createElement('li');
     const when = new Date(r.timestamp).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -304,6 +312,8 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
 
   buildMeasureMap(model);
   clearLoop();
+  loopStep = 1;
+  updateTaskCard();
 
   // 换谱后旧范唱的对齐失效
   demoTrack?.stop();
@@ -347,6 +357,7 @@ function selectPart(part: string): void {
   partNotes = model ? model.notes.filter((n) => n.part === part) : [];
   applyMixerDefaults();
   if (renderer?.loaded) dimOtherParts(renderer.osmd, part);
+  if (model) updateTaskCard();
 }
 
 // autoResize 已关（它会在背后重渲染、抹掉遮罩）；缩放重渲染在这里统一做
@@ -967,24 +978,101 @@ function refreshConductorHeatmap(): void {
   void renderHeatmap($('heatmap'), title, info.maxMeasure);
 }
 
-function showView(view: 'practice' | 'conductor'): void {
+type ViewName = 'practice' | 'history' | 'conductor';
+
+function showView(view: ViewName): void {
   $('view-practice').hidden = view !== 'practice';
+  $('view-history').hidden = view !== 'history';
   $('view-conductor').hidden = view !== 'conductor';
-  $('nav-practice').classList.toggle('active', view === 'practice');
-  $('nav-conductor').classList.toggle('active', view === 'conductor');
-  if (view === 'conductor') {
+  const conductorRole = view === 'conductor';
+  $('nav-practice').classList.toggle('active', !conductorRole);
+  $('nav-conductor').classList.toggle('active', conductorRole);
+  // 底部导航按角色换组（照 base44 版 AppShell）
+  $('nav-student-tabs').hidden = conductorRole;
+  $('nav-conductor-tabs').hidden = !conductorRole;
+  document.querySelectorAll<HTMLButtonElement>('.nav-group button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+  if (conductorRole) {
     stop(); // 切到指挥端就别继续放音频了
     void loadConductorPage();
   }
-  const hash = view === 'conductor' ? '#conductor' : '';
+  if (view === 'history') renderHistoryList();
+  const hash = view === 'practice' ? '' : `#${view}`;
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
 }
 
 $('nav-practice').addEventListener('click', () => showView('practice'));
 $('nav-conductor').addEventListener('click', () => showView('conductor'));
+document.querySelectorAll<HTMLButtonElement>('.nav-group button').forEach((b) => {
+  b.addEventListener('click', () => showView(b.dataset.view as ViewName));
+});
 $('piece-select').addEventListener('change', refreshConductorHeatmap);
 $('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
-if (location.hash === '#conductor') showView('conductor');
+if (location.hash === '#conductor' || location.hash === '#history') {
+  showView(location.hash.slice(1) as ViewName);
+}
+
+// ── 问候 + 任务卡 + 五步流程条（跟练→诊断→处方→复测→评估）────────────────────
+{
+  const hour = new Date().getHours();
+  $('greet-line').textContent = hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
+}
+
+/** 当前练习环节（语义照 base44 版 getLoopStep）：1 跟练 2 诊断 3 处方 4 复测 5 评估 */
+let loopStep = 1;
+
+const STEP_ACTION: Record<number, string> = {
+  1: '开始跟练 ›', 2: '查看诊断 ›', 3: '开始处方练习 ›', 4: '无引导复测 ›', 5: '查看评估 ›',
+};
+
+function updateTaskCard(): void {
+  const start = $<HTMLButtonElement>('task-start');
+  if (!model) {
+    $('task-title').textContent = '还没有加载曲目';
+    $('task-meta').textContent = '加载示例，或导入 MusicXML / 扫描纸谱';
+    start.textContent = '加载示例曲目 ›';
+  } else {
+    $('task-title').textContent = model.title || '未命名曲目';
+    $('task-meta').textContent =
+      `${selectedPart} 声部 · 共 ${Math.max(...measureStarts.keys(), 1)} 小节 · 单次 10–15 分钟`;
+    start.textContent = STEP_ACTION[loopStep];
+  }
+  document.querySelectorAll<HTMLElement>('#stepper .step').forEach((el) => {
+    const s = Number(el.dataset.step);
+    el.classList.toggle('done', s < loopStep);
+    el.classList.toggle('current', s === loopStep);
+  });
+}
+
+$('task-start').addEventListener('click', () => {
+  void (async () => {
+    if (!model) {
+      $('sample-btn').click();
+      return;
+    }
+    if (loopStep === 2) {
+      ($('review').hidden ? $('feedback') : $('review')).scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (loopStep === 3) {
+      $('prescriptions').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (loopStep === 5) {
+      showView('history');
+      return;
+    }
+    if (loopStep === 4) {
+      const guide = $<HTMLSelectElement>('guide-level');
+      guide.value = 'none';
+      guide.dispatchEvent(new Event('change'));
+    }
+    if (!mic.running) await toggleMic(); // 引导式主按钮：一键开麦+播放
+    await play();
+  })();
+});
+updateTaskCard();
 
 // ── 延迟校准 ──────────────────────────────────────────────────────────────────
 function showCalibStatus(): void {

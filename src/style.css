@@ -1,22 +1,24 @@
 /* ══════════════════════════════════════════════════════════════════
-   声伴 PartMate — "排练房"视觉系统
-   夜幕舞台底 + 白色谱架（OSMD 谱面天然白纸）+ 舞台金操作 + 朱红批注。
+   声伴 PartMate — "谱纸"视觉系统（浅色）
+   暖象牙谱纸底 + 白色谱页卡片 + 老铜金操作 + 朱红批注（指挥的红铅笔）。
    签名元素：卡片标题写在渐隐的五线谱线上（手稿纸隐喻）。
    标题排印走宋体系（音乐会节目单语言），数据用等宽表格数字。
+   实时音高图保持深色——像镶在纸面上的调音器仪表。
    ══════════════════════════════════════════════════════════════════ */
 :root {
-  --stage: #17151a;          /* 夜幕紫炭 */
-  --card: #211e26;           /* 台上一层 */
-  --card-2: #2a2731;         /* 再抬一层（hover/嵌套） */
-  --ink: #f2eee6;            /* 暖谱纸白 */
-  --muted-fg: #9a938b;       /* 暖灰 */
-  --gold: #d9a441;           /* 舞台金：主操作 */
-  --gold-ink: #241a08;       /* 金底上的字 */
-  --vermilion: #e2604f;      /* 指挥红铅笔：错误/警示 */
-  --green: #58c08a;          /* 命中绿 */
-  --border: rgba(242, 238, 230, 0.10);
-  --border-strong: rgba(242, 238, 230, 0.18);
-  --staff-line: rgba(242, 238, 230, 0.5);
+  --ground: #f4f1e9;         /* 暖象牙谱纸 */
+  --card: #fffdf8;           /* 谱页 */
+  --card-2: #f1ede3;         /* 纸上再叠一层 */
+  --ink: #29241c;            /* 暖墨黑（印谱的墨色） */
+  --muted-fg: #7a7264;       /* 褪色墨 */
+  --brass: #a87b23;          /* 老铜金：主操作 */
+  --brass-deep: #8c6415;
+  --brass-ink: #fffdf8;      /* 铜金底上的字 */
+  --vermilion: #c34a38;      /* 指挥红铅笔：错误/警示 */
+  --green: #2f8f60;          /* 命中绿 */
+  --border: rgba(41, 36, 28, 0.12);
+  --border-strong: rgba(41, 36, 28, 0.22);
+  --staff-line: rgba(41, 36, 28, 0.55);
   --radius: 10px;
   --font-display: "Songti SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
   --font-body: -apple-system, "PingFang SC", system-ui, "Segoe UI", sans-serif;
@@ -30,14 +32,14 @@
 body {
   margin: 0;
   background:
-    radial-gradient(1100px 500px at 50% -180px, rgba(217, 164, 65, 0.07), transparent 65%),
-    var(--stage);
+    radial-gradient(1100px 460px at 50% -180px, rgba(168, 123, 35, 0.08), transparent 65%),
+    var(--ground);
   color: var(--ink);
   font-family: var(--font-body);
 }
 
-::selection { background: rgba(217, 164, 65, 0.35); }
-:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+::selection { background: rgba(168, 123, 35, 0.25); }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 
 /* ── 顶栏 ── */
 .app-header {
@@ -49,7 +51,7 @@ body {
   justify-content: space-between;
   height: 58px;
   padding: 0 1.1rem;
-  background: rgba(23, 21, 26, 0.82);
+  background: rgba(244, 241, 233, 0.85);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
@@ -70,8 +72,8 @@ body {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: linear-gradient(160deg, var(--gold), #b9852c);
-  color: var(--gold-ink);
+  background: linear-gradient(160deg, #c69a3d, var(--brass-deep));
+  color: var(--brass-ink);
   font-size: 1.15rem;
   font-family: var(--font-body);
 }
@@ -79,7 +81,7 @@ body {
   display: flex;
   gap: 2px;
   padding: 3px;
-  background: rgba(242, 238, 230, 0.07);
+  background: rgba(41, 36, 28, 0.07);
   border-radius: 10px;
 }
 .role-switch button {
@@ -92,9 +94,87 @@ body {
   color: var(--muted-fg);
   cursor: pointer;
 }
-.role-switch button.active { background: var(--gold); color: var(--gold-ink); font-weight: 600; }
+.role-switch button.active { background: var(--brass); color: var(--brass-ink); font-weight: 600; }
 
-main { max-width: 1100px; margin: 0 auto; padding: 1.1rem 1rem 3rem; }
+main { max-width: 1100px; margin: 0 auto; padding: 1.1rem 1rem 5.5rem; /* 底部导航让位 */ }
+
+/* ── 问候头 ── */
+.greeting { margin: 0.4rem 0 1rem; }
+.greeting p { margin: 0; font-size: 0.88rem; color: var(--muted-fg); }
+.greeting h1 {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  letter-spacing: 0.05em;
+}
+
+/* ── 任务卡 + 五步流程条（布局照 base44 版）── */
+.task-card { padding: 1.1rem 1.2rem 1.2rem; }
+.task-title { font-family: var(--font-display); font-size: 1.12rem; font-weight: 700; letter-spacing: 0.04em; }
+.task-meta { font-size: 0.85rem; color: var(--muted-fg); margin-top: 0.25rem; }
+.stepper { display: flex; align-items: center; margin: 1rem 0.2rem 1.1rem; }
+.step { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+.step i {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 0.82rem;
+  background: var(--card-2);
+  color: var(--muted-fg);
+  transition: background 0.2s;
+}
+.step span { font-size: 0.72rem; color: var(--muted-fg); font-weight: 500; }
+.step.current i { background: var(--brass); color: var(--brass-ink); box-shadow: 0 0 0 3px rgba(168, 123, 35, 0.2); }
+.step.current span { color: var(--brass-deep); }
+.step.done i { background: var(--green); color: #fff; }
+.step.done span { color: var(--green); }
+.step-line { flex: 1; height: 2px; background: var(--border); margin: 0 0.35rem 1.1rem; }
+.task-start { width: 100%; padding: 0.7rem; font-size: 1rem; }
+
+.flow-tip {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.8rem;
+  background: rgba(168, 123, 35, 0.07);
+  border: 1px solid rgba(168, 123, 35, 0.25);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  color: var(--muted-fg);
+}
+
+.empty-state { color: var(--muted-fg); font-size: 0.9rem; margin: 0.3rem 0; }
+
+/* ── 底部固定导航（布局照 base44 版）── */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: rgba(255, 253, 248, 0.88);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border);
+}
+.nav-group { max-width: 1100px; margin: 0 auto; display: flex; justify-content: space-around; height: 60px; }
+.nav-group button {
+  flex: 1;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted-fg);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.nav-group button i { font-style: normal; font-size: 1.15rem; }
+.nav-group button.active { color: var(--brass-deep); font-weight: 600; }
 
 /* ── 卡片 + 签名五线谱标题 ── */
 .card {
@@ -103,6 +183,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.1rem 1rem 3rem; }
   border-radius: var(--radius);
   padding: 1rem 1.15rem;
   margin-bottom: 1rem;
+  box-shadow: 0 1px 3px rgba(41, 36, 28, 0.05);
 }
 .card > h2 {
   display: flex;
@@ -127,7 +208,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.1rem 1rem 3rem; }
   );
   background-size: 100% 21px;
   background-repeat: no-repeat;
-  opacity: 0.28;
+  opacity: 0.30;
   -webkit-mask-image: linear-gradient(to right, #000 30%, transparent 96%);
   mask-image: linear-gradient(to right, #000 30%, transparent 96%);
 }
@@ -141,61 +222,61 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.1rem 1rem 3rem; }
 }
 .subtitle { margin: -0.5rem 0 0.7rem; font-size: 0.85rem; color: var(--muted-fg); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-.row label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.88rem; color: var(--ink); }
+.row label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.88rem; }
 
 /* ── 控件 ── */
 button {
   padding: 0.42rem 0.9rem;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: transparent;
+  background: var(--card);
   color: var(--ink);
   font-size: 0.88rem;
   font-family: var(--font-body);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
-button:hover { background: rgba(242, 238, 230, 0.07); border-color: rgba(242, 238, 230, 0.3); }
+button:hover { background: var(--card-2); border-color: rgba(41, 36, 28, 0.35); }
 button.primary {
-  background: var(--gold);
-  border-color: var(--gold);
-  color: var(--gold-ink);
+  background: var(--brass);
+  border-color: var(--brass);
+  color: var(--brass-ink);
   font-weight: 600;
 }
-button.primary:hover { background: #e5b45a; }
+button.primary:hover { background: var(--brass-deep); }
 button:disabled { opacity: 0.45; cursor: default; }
 select, input[type="text"], input[type="number"] {
   padding: 0.38rem 0.55rem;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: var(--card-2);
+  background: var(--card);
   color: var(--ink);
   font-size: 0.88rem;
 }
 input[type="file"] { color: var(--muted-fg); font-size: 0.85rem; }
-input[type="range"] { accent-color: var(--gold); }
-input[type="checkbox"] { accent-color: var(--gold); }
+input[type="range"] { accent-color: var(--brass); }
+input[type="checkbox"] { accent-color: var(--brass); }
 #status { color: var(--muted-fg); font-size: 0.85rem; }
 
 /* ── 扫描进度 ── */
 #scan-progress { display: inline-flex; align-items: center; gap: 0.4rem; }
-#scan-bar-track { width: 160px; height: 8px; background: var(--card-2); border-radius: 4px; overflow: hidden; display: inline-block; }
-#scan-bar { display: block; height: 100%; width: 0; background: var(--gold); border-radius: 4px; transition: width 0.3s ease; }
-#scan-time { font-size: 0.85rem; color: var(--gold); font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+#scan-bar-track { width: 160px; height: 8px; background: rgba(41, 36, 28, 0.10); border-radius: 4px; overflow: hidden; display: inline-block; }
+#scan-bar { display: block; height: 100%; width: 0; background: var(--brass); border-radius: 4px; transition: width 0.3s ease; }
+#scan-time { font-size: 0.85rem; color: var(--brass-deep); font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 
 .scan-label {
   padding: 0.42rem 0.9rem;
-  border: 1px dashed rgba(242, 238, 230, 0.35);
+  border: 1px dashed rgba(41, 36, 28, 0.4);
   border-radius: 8px;
   cursor: pointer;
   font-size: 0.88rem;
 }
-.scan-label:hover { background: rgba(242, 238, 230, 0.07); }
+.scan-label:hover { background: var(--card-2); }
 #omr-banner {
   margin: 0.7rem 0 0;
   padding: 0.55rem 0.8rem;
-  background: rgba(217, 164, 65, 0.10);
-  border: 1px solid rgba(217, 164, 65, 0.35);
+  background: rgba(168, 123, 35, 0.09);
+  border: 1px solid rgba(168, 123, 35, 0.35);
   border-radius: 8px;
   font-size: 0.87rem;
   line-height: 1.55;
@@ -211,31 +292,38 @@ input[type="checkbox"] { accent-color: var(--gold); }
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #6d675f;
+  background: #b4ac9e;
   display: inline-block;
   transition: background 0.12s, box-shadow 0.12s;
 }
-#live-dot[data-color="green"] { background: var(--green); box-shadow: 0 0 10px rgba(88, 192, 138, 0.55); }
-#live-dot[data-color="amber"] { background: var(--gold); box-shadow: 0 0 10px rgba(217, 164, 65, 0.5); }
-#live-dot[data-color="red"]   { background: var(--vermilion); box-shadow: 0 0 10px rgba(226, 96, 79, 0.55); }
+#live-dot[data-color="green"] { background: var(--green); box-shadow: 0 0 9px rgba(47, 143, 96, 0.5); }
+#live-dot[data-color="amber"] { background: var(--brass); box-shadow: 0 0 9px rgba(168, 123, 35, 0.5); }
+#live-dot[data-color="red"]   { background: var(--vermilion); box-shadow: 0 0 9px rgba(195, 74, 56, 0.5); }
 #live-note { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 
-/* 谱架：暗场里被灯照亮的一页纸 */
+/* 谱面：桌面上摊开的一页 */
 #score {
-  background: #fbf9f4;
+  background: #fff;
+  border: 1px solid var(--border);
   border-radius: 8px;
   max-height: 55vh;
   overflow: auto;
   cursor: pointer;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 14px 44px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 6px 22px rgba(41, 36, 28, 0.10);
 }
-#pitch-graph { height: 170px; border-radius: 8px; overflow: hidden; margin-top: 0.7rem; border: 1px solid var(--border); }
+/* 调音器仪表：镶在纸面上的深色屏 */
+#pitch-graph {
+  height: 170px;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 0.7rem;
+  border: 1px solid rgba(41, 36, 28, 0.35);
+  box-shadow: inset 0 1px 6px rgba(0, 0, 0, 0.4);
+}
 
 /* ── 复盘 ── */
 #review-stats { margin: 0.2rem 0 0.6rem; font-size: 0.9rem; line-height: 1.6; }
-#review-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card-2); }
+#review-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 #review-canvas { height: 260px; display: block; }
 #prescriptions h3 { font-size: 0.9rem; }
 .rx-card {
@@ -246,7 +334,7 @@ input[type="checkbox"] { accent-color: var(--gold); }
   padding: 0.55rem 0.75rem;
   background: var(--card-2);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--gold);
+  border-left: 3px solid var(--brass);
   border-radius: 8px;
   font-size: 0.88rem;
 }
@@ -256,9 +344,9 @@ input[type="checkbox"] { accent-color: var(--gold); }
 #phrases, #history-list { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
 #phrases li, #history-list li { padding: 0.32rem 0; border-bottom: 1px solid var(--border); }
 #phrases li[data-verdict="ok"] { color: var(--green); }
-#phrases li[data-verdict="early"], #phrases li[data-verdict="late"] { color: var(--gold); }
+#phrases li[data-verdict="early"], #phrases li[data-verdict="late"] { color: var(--brass-deep); }
 #phrases li[data-verdict="missed"] { color: var(--vermilion); }
-#loop-status { color: var(--gold); font-size: 0.85rem; }
+#loop-status { color: var(--brass-deep); font-size: 0.85rem; }
 #calib-status { font-size: 0.85rem; color: var(--muted-fg); }
 
 /* ── 音高校正工具栏 ── */
@@ -269,13 +357,13 @@ input[type="checkbox"] { accent-color: var(--gold); }
   gap: 0.5rem;
   padding: 0.55rem 0.75rem;
   margin-bottom: 0.7rem;
-  background: rgba(217, 164, 65, 0.09);
-  border: 1px solid rgba(217, 164, 65, 0.3);
+  background: rgba(168, 123, 35, 0.08);
+  border: 1px solid rgba(168, 123, 35, 0.3);
   border-radius: 8px;
   font-size: 0.88rem;
 }
 #pitch-toolbar b { font-family: var(--font-display); letter-spacing: 0.06em; }
-#pitch-sel-label { color: var(--gold); }
+#pitch-sel-label { color: var(--brass-deep); }
 
 /* ── 指挥端热力图 ── */
 .hm-info { font-size: 0.85rem; color: var(--muted-fg); margin: 0.3rem 0 0.6rem; }
@@ -301,10 +389,10 @@ input[type="checkbox"] { accent-color: var(--gold); }
   cursor: default;
 }
 .hm-table tr:first-child td { color: var(--muted-fg); font-weight: 400; cursor: default; }
-.hm-5 { background: #2f9d63; color: #06130c; }
-.hm-4 { background: #7cc39a; color: #0a1810; }
-.hm-3 { background: #e3c76c; color: #241c05; }
-.hm-2 { background: #dd9a3f; color: #241703; }
+.hm-5 { background: #2f8f60; color: #fff; }
+.hm-4 { background: #a8d4b6; color: #14301f; }
+.hm-3 { background: #eed88a; color: #33270a; }
+.hm-2 { background: #e0a44a; color: #33230a; }
 .hm-1 { background: var(--vermilion); color: #fff; }
 .hm-0 { background: var(--card-2); color: var(--muted-fg); cursor: default; }
 .hm-legend {
@@ -321,8 +409,8 @@ input[type="checkbox"] { accent-color: var(--gold); }
 .hm-weakest { font-size: 0.88rem; margin: 0.4rem 0; line-height: 1.7; }
 .hm-tip {
   font-size: 0.88rem;
-  background: rgba(88, 192, 138, 0.09);
-  border: 1px solid rgba(88, 192, 138, 0.3);
+  background: rgba(47, 143, 96, 0.08);
+  border: 1px solid rgba(47, 143, 96, 0.3);
   border-radius: 8px;
   padding: 0.55rem 0.8rem;
   line-height: 1.6;
@@ -332,7 +420,7 @@ input[type="checkbox"] { accent-color: var(--gold); }
 .mask-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(10, 9, 12, 0.72);
+  background: rgba(41, 36, 28, 0.45);
   z-index: 100;
   display: flex;
   align-items: center;
@@ -348,6 +436,7 @@ input[type="checkbox"] { accent-color: var(--gold); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  box-shadow: 0 18px 60px rgba(41, 36, 28, 0.35);
 }
 .mask-toolbar {
   display: flex;
@@ -359,9 +448,9 @@ input[type="checkbox"] { accent-color: var(--gold); }
   font-size: 0.85rem;
 }
 .mask-toolbar button { padding: 0.28rem 0.65rem; }
-.mask-brushes button.active { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
-.mask-go { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); font-weight: 600; }
-.mask-canvas-wrap { overflow: auto; background: #4a4650; }
+.mask-brushes button.active { background: var(--brass); color: var(--brass-ink); border-color: var(--brass); }
+.mask-go { background: var(--brass); color: var(--brass-ink); border-color: var(--brass); font-weight: 600; }
+.mask-canvas-wrap { overflow: auto; background: #d8d2c4; }
 .mask-canvas-wrap canvas {
   display: block;
   max-width: 100%;

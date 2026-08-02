@@ -15,8 +15,37 @@
     </header>
 
     <main>
-      <!-- ══ 团员端 ══ -->
+      <!-- ══ 团员端 · 今日练习 ══ -->
       <div id="view-practice">
+        <div class="greeting">
+          <p id="greet-line">你好</p>
+          <h1>今天的练习</h1>
+        </div>
+
+        <!-- 任务卡：曲目 + 五步流程 + 主行动（布局照 base44 版 TaskCard/LoopStepper） -->
+        <section class="card task-card">
+          <div class="task-head">
+            <div>
+              <div class="task-title" id="task-title">还没有加载曲目</div>
+              <div class="task-meta" id="task-meta">加载示例，或导入 MusicXML / 扫描纸谱</div>
+            </div>
+          </div>
+          <div class="stepper" id="stepper">
+            <div class="step" data-step="1"><i>🎤</i><span>跟练</span></div>
+            <div class="step-line"></div>
+            <div class="step" data-step="2"><i>🩺</i><span>诊断</span></div>
+            <div class="step-line"></div>
+            <div class="step" data-step="3"><i>💊</i><span>处方</span></div>
+            <div class="step-line"></div>
+            <div class="step" data-step="4"><i>↻</i><span>复测</span></div>
+            <div class="step-line"></div>
+            <div class="step" data-step="5"><i>🏆</i><span>评估</span></div>
+          </div>
+          <button class="primary task-start" id="task-start">开始跟练 ›</button>
+        </section>
+
+        <p class="flow-tip">✦ 练习流程：跟引导音演唱 → 查看乐句级反馈 → 针对薄弱小节重练 → 无引导复测验证独立性</p>
+
         <section class="card">
           <h2>曲目</h2>
           <div class="row" id="loader">
@@ -123,17 +152,21 @@
           <h2>乐句反馈</h2>
           <ul id="phrases"></ul>
         </section>
+      </div>
 
-        <section class="card" id="history" hidden>
-          <h2>练习历史</h2>
+      <!-- ══ 团员端 · 练习历史 ══ -->
+      <div id="view-history" hidden>
+        <div class="greeting"><h1>练习历史</h1></div>
+        <section class="card" id="history">
           <ul id="history-list"></ul>
+          <p id="history-empty" class="empty-state">还没有练习记录——回到「今日练习」唱一遍，成绩会记在这里。</p>
         </section>
       </div>
 
-      <!-- ══ 指挥端 ══ -->
+      <!-- ══ 指挥端 · 全团热力图 ══ -->
       <div id="view-conductor" hidden>
+        <div class="greeting"><h1>全团掌握度热力图</h1></div>
         <section class="card">
-          <h2>全团掌握度热力图</h2>
           <p class="subtitle">声部 × 小节 · 一眼识别全团薄弱位置</p>
           <div class="row">
             <select id="piece-select"></select>
@@ -143,6 +176,17 @@
         </section>
       </div>
     </main>
+
+    <!-- 底部固定导航（布局照 base44 版 AppShell） -->
+    <nav class="bottom-nav">
+      <div class="nav-group" id="nav-student-tabs">
+        <button data-view="practice" class="active"><i>♪</i><span>今日练习</span></button>
+        <button data-view="history"><i>🕘</i><span>练习历史</span></button>
+      </div>
+      <div class="nav-group" id="nav-conductor-tabs" hidden>
+        <button data-view="conductor" class="active"><i>▦</i><span>全团热力图</span></button>
+      </div>
+    </nav>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
