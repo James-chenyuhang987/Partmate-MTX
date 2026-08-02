@@ -931,20 +931,59 @@ nameInput.addEventListener('input', () => {
   localStorage.setItem('partmate.member-name', nameInput.value.trim());
 });
 
-function refreshHeatmap(): void {
-  if (!model) {
-    $('heatmap').textContent = '先加载谱子';
+// ── 双端路由（团员端 / 指挥端独立页面，哈希切换）──────────────────────────────
+interface PieceInfo { pieceTitle: string; memberCount: number; maxMeasure: number }
+let pieces: PieceInfo[] = [];
+
+async function loadConductorPage(): Promise<void> {
+  const select = $<HTMLSelectElement>('piece-select');
+  const prev = select.value;
+  try {
+    pieces = (await (await fetch('/api/pieces')).json()) as PieceInfo[];
+  } catch {
+    $('heatmap').textContent = '服务不可用（本地开发需 npm run omr）';
     return;
   }
-  void renderHeatmap($('heatmap'), model.title, Math.max(...measureStarts.keys(), 1));
+  select.innerHTML = '';
+  if (pieces.length === 0) {
+    $('heatmap').textContent = '还没有任何上报数据——团员端填好名字唱一遍，这里就会长出热力图。';
+    return;
+  }
+  for (const p of pieces) {
+    const option = document.createElement('option');
+    option.value = p.pieceTitle;
+    option.textContent = `${p.pieceTitle || '未命名'}（${p.memberCount} 人）`;
+    select.append(option);
+  }
+  if (pieces.some((p) => p.pieceTitle === prev)) select.value = prev;
+  refreshConductorHeatmap();
 }
 
-$('conductor-btn').addEventListener('click', () => {
-  const panel = $('conductor');
-  panel.hidden = !panel.hidden;
-  if (!panel.hidden) refreshHeatmap();
-});
-$('conductor-refresh').addEventListener('click', refreshHeatmap);
+function refreshConductorHeatmap(): void {
+  const title = $<HTMLSelectElement>('piece-select').value;
+  const info = pieces.find((p) => p.pieceTitle === title);
+  if (!info) return;
+  void renderHeatmap($('heatmap'), title, info.maxMeasure);
+}
+
+function showView(view: 'practice' | 'conductor'): void {
+  $('view-practice').hidden = view !== 'practice';
+  $('view-conductor').hidden = view !== 'conductor';
+  $('nav-practice').classList.toggle('active', view === 'practice');
+  $('nav-conductor').classList.toggle('active', view === 'conductor');
+  if (view === 'conductor') {
+    stop(); // 切到指挥端就别继续放音频了
+    void loadConductorPage();
+  }
+  const hash = view === 'conductor' ? '#conductor' : '';
+  if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
+}
+
+$('nav-practice').addEventListener('click', () => showView('practice'));
+$('nav-conductor').addEventListener('click', () => showView('conductor'));
+$('piece-select').addEventListener('change', refreshConductorHeatmap);
+$('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
+if (location.hash === '#conductor') showView('conductor');
 
 // ── 延迟校准 ──────────────────────────────────────────────────────────────────
 function showCalibStatus(): void {

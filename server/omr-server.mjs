@@ -334,6 +334,20 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(result));
       return;
     }
+    if (req.method === 'GET' && req.url === '/api/pieces') {
+      const byPiece = new Map();
+      for (const r of matrix.values()) {
+        const p = byPiece.get(r.pieceTitle) ?? { pieceTitle: r.pieceTitle, members: new Set(), maxMeasure: 0 };
+        p.members.add(r.memberName);
+        p.maxMeasure = Math.max(p.maxMeasure, r.measure);
+        byPiece.set(r.pieceTitle, p);
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify([...byPiece.values()].map((p) => ({
+        pieceTitle: p.pieceTitle, memberCount: p.members.size, maxMeasure: p.maxMeasure,
+      }))));
+      return;
+    }
     if (req.method === 'GET' && req.url?.startsWith('/api/heatmap')) {
       const piece = new URL(req.url, 'http://x').searchParams.get('piece') ?? '';
       res.writeHead(200, { 'content-type': 'application/json' });
