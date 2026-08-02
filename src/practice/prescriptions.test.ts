@@ -14,13 +14,13 @@ function entry(measure: number, verdict: EntryResult['verdict']): EntryResult {
 describe('buildPrescriptions', () => {
   it('perfect take yields no prescriptions', () => {
     expect(buildPrescriptions({
-      entries: [entry(1, 'ok')], biasSpans: [], within50Pct: 95, worstMeasure: 3,
+      entries: [entry(1, 'ok')], biasSpans: [], fatigueSpans: [], within50Pct: 95, worstMeasure: 3,
     })).toEqual([]);
   });
 
   it('entry problem produces count-in practice from previous measure', () => {
     const rx = buildPrescriptions({
-      entries: [entry(3, 'late')], biasSpans: [], within50Pct: 95, worstMeasure: null,
+      entries: [entry(3, 'late')], biasSpans: [], fatigueSpans: [], within50Pct: 95, worstMeasure: null,
     });
     expect(rx).toHaveLength(1);
     expect(rx[0]).toMatchObject({ title: '进入预备练习', fromMeasure: 2, toMeasure: 3, guideLevel: 'full' });
@@ -28,7 +28,7 @@ describe('buildPrescriptions', () => {
 
   it('bias span produces adversarial practice raising the pulling part', () => {
     const rx = buildPrescriptions({
-      entries: [], biasSpans: [{ part: 'Soprano', fromMeasure: 2, toMeasure: 3, noteCount: 2 }],
+      entries: [], fatigueSpans: [], biasSpans: [{ part: 'Soprano', fromMeasure: 2, toMeasure: 3, noteCount: 2 }],
       within50Pct: 95, worstMeasure: null,
     });
     expect(rx[0]).toMatchObject({ title: '对抗练习', raisePart: 'Soprano', guideLevel: 'weak', fromMeasure: 2, toMeasure: 3 });
@@ -36,12 +36,12 @@ describe('buildPrescriptions', () => {
 
   it('weak pitch adds slow-loop unless measure already covered', () => {
     const covered = buildPrescriptions({
-      entries: [entry(3, 'missed')], biasSpans: [], within50Pct: 60, worstMeasure: 3,
+      entries: [entry(3, 'missed')], biasSpans: [], fatigueSpans: [], within50Pct: 60, worstMeasure: 3,
     });
     expect(covered.filter((p) => p.title === '降速巩固')).toHaveLength(0); // 第3小节已被进入处方覆盖
 
     const uncovered = buildPrescriptions({
-      entries: [], biasSpans: [], within50Pct: 60, worstMeasure: 4,
+      entries: [], biasSpans: [], fatigueSpans: [], within50Pct: 60, worstMeasure: 4,
     });
     expect(uncovered[0]).toMatchObject({ title: '降速巩固', fromMeasure: 4, tempoMultiplier: 0.7 });
   });
@@ -50,10 +50,41 @@ describe('buildPrescriptions', () => {
     const rx = buildPrescriptions({
       entries: [entry(1, 'missed'), entry(2, 'early'), entry(5, 'late')],
       biasSpans: [{ part: 'Soprano', fromMeasure: 7, toMeasure: 8, noteCount: 2 }],
+      fatigueSpans: [],
       within50Pct: 50, worstMeasure: 9,
     });
     expect(rx).toHaveLength(MAX_PRESCRIPTIONS);
     expect(rx.every((p) => p.title === '进入预备练习')).toBe(true);
+  });
+});
+
+describe('音区疲劳处方（提案第三条诊断规则）', () => {
+  it('produces a transposed slow-loop with an offline hint', () => {
+    const rx = buildPrescriptions({
+      entries: [], biasSpans: [], within50Pct: 95, worstMeasure: null,
+      fatigueSpans: [{ phraseId: 2, fromMeasure: 5, toMeasure: 6, dropCents: 62, peakMidi: 77 }],
+    });
+    expect(rx).toHaveLength(1);
+    expect(rx[0]).toMatchObject({
+      title: '音区疲劳缓解',
+      fromMeasure: 5,
+      toMeasure: 6,
+      transposeSemitones: -3, // 移低小三度过渡
+      guideLevel: 'full',
+    });
+    expect(rx[0].offlineHint).toContain('气息');
+    expect(rx[0].reason).toContain('62');
+  });
+
+  it('ranks below entry problems but above generic pitch weakness', () => {
+    const rx = buildPrescriptions({
+      entries: [entry(2, 'late')],
+      biasSpans: [],
+      fatigueSpans: [{ phraseId: 3, fromMeasure: 9, toMeasure: 10, dropCents: 55, peakMidi: 79 }],
+      within50Pct: 50,
+      worstMeasure: 12,
+    });
+    expect(rx.map((p) => p.title)).toEqual(['进入预备练习', '音区疲劳缓解', '降速巩固']);
   });
 });
 

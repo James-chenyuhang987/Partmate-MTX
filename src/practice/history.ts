@@ -1,6 +1,7 @@
 /**
- * 练习历史（localStorage）：每次跟唱存一条命中率记录，
- * 支持与上一次同曲同声部的成绩对比（提案验收项"前后对比"）。
+ * 练习历史（localStorage）：每次跟唱存一条命中率记录 + 逐小节得分，
+ * 支持与上一次同曲同声部对比（提案验收项"前后对比"），
+ * 以及跨次识别"老大难"小节（连着几遍都栽在同一处）。
  */
 
 export interface TakeRecord {
@@ -10,10 +11,28 @@ export interface TakeRecord {
   guideLevel: string;
   within50Pct: number;
   worstMeasure: number | null;
+  /** 逐小节得分 0–100；老记录可能没有这个字段 */
+  measures?: Record<string, number>;
+}
+
+export interface RecurringWeakness {
+  measure: number;
+  /** 最近这些次里，有几次这个小节是弱的 */
+  weakTakes: number;
+  /** 参与统计的次数 */
+  totalTakes: number;
+  /** 这些次里该小节的平均分 */
+  avgScore: number;
 }
 
 const KEY = 'partmate.history.v1';
 const MAX_RECORDS = 100;
+/** 低于这个分算"这一小节没唱好" */
+export const WEAK_SCORE = 70;
+/** 跨次统计只看最近几遍 */
+export const RECENT_TAKES = 4;
+/** 至少栽过几遍才算"老大难"——两遍可能是巧合 */
+export const MIN_WEAK_TAKES = 2;
 
 export function loadHistory(): TakeRecord[] {
   try {
@@ -40,4 +59,43 @@ export function previousComparable(list: TakeRecord[], piece: string, part: stri
     if (list[i].piece === piece && list[i].part === part) return list[i];
   }
   return null;
+}
+
+/**
+ * 反复栽跟头的小节：最近 RECENT_TAKES 次同曲同声部里，
+ * 有 ≥MIN_WEAK_TAKES 次低于 WEAK_SCORE 的小节，按平均分升序。
+ * 规则每次只看当次演唱，看不见这个——这是跨次才有的信息。
+ */
+export function recurringWeakMeasures(
+  list: TakeRecord[],
+  piece: string,
+  part: string,
+): RecurringWeakness[] {
+  const recent = list
+    .filter((r) => r.piece === piece && r.part === part && r.measures)
+    .slice(-RECENT_TAKES);
+  if (recent.length < MIN_WEAK_TAKES) return [];
+
+  const tally = new Map<number, { weak: number; total: number; sum: number }>();
+  for (const take of recent) {
+    for (const [key, score] of Object.entries(take.measures as Record<string, number>)) {
+      const measure = Number(key);
+      if (!Number.isFinite(measure) || !Number.isFinite(score)) continue;
+      const t = tally.get(measure) ?? { weak: 0, total: 0, sum: 0 };
+      t.total += 1;
+      t.sum += score;
+      if (score < WEAK_SCORE) t.weak += 1;
+      tally.set(measure, t);
+    }
+  }
+
+  return [...tally.entries()]
+    .filter(([, t]) => t.weak >= MIN_WEAK_TAKES)
+    .map(([measure, t]) => ({
+      measure,
+      weakTakes: t.weak,
+      totalTakes: t.total,
+      avgScore: Math.round(t.sum / t.total),
+    }))
+    .sort((a, b) => a.avgScore - b.avgScore);
 }

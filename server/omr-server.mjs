@@ -20,6 +20,7 @@ import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
 try { process.loadEnvFile(); } catch { /* 无 .env */ }
@@ -333,14 +334,26 @@ const LLM_API_KEY = process.env.LLM_API_KEY ?? '';
 const LLM_TIMEOUT_MS = 30_000;
 
 const LLM_SYSTEM = `你是中学/大学合唱团的助理指挥，正在给一位刚练完的团员写反馈。
-要求：
-- 用中文，2-3 句话，60-120 字，口语、具体、鼓励但不浮夸。
-- 只依据给到的诊断数据说话，绝不编造数据里没有的小节号或结论。
-- 先肯定一处做得好的（若数据里确实有），再点出最该改的一处，最后给一句可执行的下一步。
-- 不要用"作为AI""根据数据显示"这类开场，不要罗列条目，不要 Markdown。`;
+
+输入分两部分：
+1【判定结论】系统按固定规则算出的事实（命中率、薄弱小节、进入问题、被带跑、处方）。
+  这些是既成事实，你必须采信，不得改写、不得给出与之矛盾的说法。
+2【逐句观察】每个乐句的命中率、平均偏差、句内走向（负=越唱越低）以及最差乐句的
+  逐音符偏差。这部分是给你看"形态"的原料——趋势、反复出现的位置、音程类型的问题。
+
+只输出一个 JSON 对象，字段如下：
+{
+  "note": "给团员看的话：中文 2-3 句、60-120 字，口语、鼓励但不浮夸。先肯定一处做得好的
+           （数据里确实有才说），再点出最该改的一处，最后给一句可执行的下一步。
+           不要用'作为AI''根据数据显示'开场，不要罗列条目，不要 Markdown。",
+  "pattern": "只在【逐句观察】里看出规则没点出的模式时填，一句话，中文；
+              例如'高音乐句普遍越唱越低''每次休止之后第一个音都偏低'。没看出来就填 null。",
+  "cites": [你在 note 和 pattern 里提到的所有小节号，整数数组；没提到就给空数组]
+}`;
 
 function buildDiagnosisPrompt(d) {
   const lines = [
+    '【判定结论】（规则算出，必须采信）',
     `曲目：${d.pieceTitle || '未命名'}，声部：${d.part || '未知'}`,
     `引导档：${{ full: '全引导', weak: '弱引导', none: '无引导（复测）' }[d.guideLevel] ?? d.guideLevel}`,
     `音准命中率（偏差≤50音分的帧占比）：${Math.round(d.within50Pct)}%`,
@@ -348,17 +361,37 @@ function buildDiagnosisPrompt(d) {
   if (d.worstMeasure != null) lines.push(`音准最薄弱：第 ${d.worstMeasure} 小节`);
   if (d.deltaPct != null) lines.push(`较上次同曲同声部：${d.deltaPct >= 0 ? '提高' : '下降'} ${Math.abs(Math.round(d.deltaPct))}%`);
   if (d.guideLevel === 'none') lines.push(`无引导复测：${d.retestPassed ? '通过' : '未通过'}（通过线 70%）`);
-  if (Array.isArray(d.entryIssues) && d.entryIssues.length > 0) {
+  if (d.entryIssues?.length) {
     lines.push(`进入问题：${d.entryIssues.slice(0, 4).map((e) => `第${e.measure}小节${e.verdict}`).join('、')}`);
   }
-  if (Array.isArray(d.biasSpans) && d.biasSpans.length > 0) {
+  if (d.biasSpans?.length) {
     lines.push(`被带跑：${d.biasSpans.slice(0, 3).map((b) => `第${b.fromMeasure}${b.toMeasure !== b.fromMeasure ? `–${b.toMeasure}` : ''}小节被${b.part}带跑`).join('、')}`);
   }
-  if (Array.isArray(d.prescriptions) && d.prescriptions.length > 0) {
+  if (d.fatigueSpans?.length) {
+    lines.push(`音区疲劳：${d.fatigueSpans.slice(0, 3).map((f) => `第${f.fromMeasure}${f.toMeasure !== f.fromMeasure ? `–${f.toMeasure}` : ''}小节后半句沉了${f.dropCents}音分`).join('、')}`);
+  }
+  if (d.recurring?.length) {
+    lines.push(`老大难（跨次统计）：${d.recurring.slice(0, 3).map((r) => `第${r.measure}小节最近${r.totalTakes}遍错了${r.weakTakes}遍`).join('、')}`);
+  }
+  if (d.prescriptions?.length) {
     lines.push(`系统已生成的处方：${d.prescriptions.slice(0, 3).map((p) => p.title).join('、')}`);
+  }
+
+  const phrases = d.observation?.phrases ?? [];
+  if (phrases.length > 0) {
+    lines.push('', '【逐句观察】（给你看形态；正=偏高，负=偏低）');
+    lines.push('乐句 | 小节 | 命中% | 平均音分 | 句内走向 | 最高音');
+    for (const p of phrases.slice(0, 40)) {
+      const range = p.fromMeasure === p.toMeasure ? `${p.fromMeasure}` : `${p.fromMeasure}-${p.toMeasure}`;
+      lines.push(`${p.id} | ${range} | ${p.hitPct} | ${p.meanCents >= 0 ? '+' : ''}${p.meanCents} | ${p.trendCents >= 0 ? '+' : ''}${p.trendCents} | ${p.peakNote}`);
+    }
+  }
+  for (const g of d.observation?.detail ?? []) {
+    lines.push(`乐句 ${g.phraseId} 逐音符偏差：${g.notes.map((n) => `第${n.measure}小节${n.expected}${n.meanCents >= 0 ? '+' : ''}${n.meanCents}`).join('、')}`);
   }
   return lines.join('\n');
 }
+
 
 async function handleExplain(body) {
   if (!LLM_API_KEY) return { status: 503, payload: { error: 'LLM 未配置' } };
@@ -376,9 +409,22 @@ async function handleExplain(body) {
   });
   if (!resp.ok) return { status: 502, payload: { error: `上游 ${resp.status}` } };
   const data = await resp.json();
-  const text = data?.choices?.[0]?.message?.content?.trim();
-  if (!text) return { status: 502, payload: { error: '上游无内容' } };
-  return { status: 200, payload: { text } };
+  const raw = data?.choices?.[0]?.message?.content?.trim();
+  if (!raw) return { status: 502, payload: { error: '上游无内容' } };
+
+  // 防幻觉硬闸门：引用了诊断数据里不存在的小节号 → 整条输出作废
+  const verdict = validateModelOutput(parseModelJson(raw), allowedMeasures(body));
+  if (!verdict.ok) {
+    if (verdict.reason === 'hallucinated-measures') {
+      console.warn(`[explain] 拦截幻觉小节号 ${verdict.bogus.join(',')}`);
+      return { status: 422, payload: { error: '模型引用了不存在的小节', bogus: verdict.bogus } };
+    }
+    return { status: 502, payload: { error: '上游格式不符' } };
+  }
+  return {
+    status: 200,
+    payload: { text: verdict.note, pattern: verdict.pattern, cites: verdict.cites },
+  };
 }
 
 let busy = false;

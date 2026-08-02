@@ -33,8 +33,10 @@ import { renderReview } from './pitch/review-view';
 import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calibration';
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
+import { detectFatigue } from './pitch/fatigue';
+import { buildObservation } from './pitch/observation';
 import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
-import { appendHistory, loadHistory, previousComparable } from './practice/history';
+import { appendHistory, loadHistory, previousComparable, recurringWeakMeasures } from './practice/history';
 import { measureScores } from './practice/measure-scores';
 import { renderHeatmap } from './conductor/heatmap-view';
 import { DemoTrack } from './audio/demo-track';
@@ -57,6 +59,15 @@ let cursor: ScoreCursorType | null = null;
 let model: ScoreModel | null = null;
 let selectedPart = '';
 let partNotes: NoteModel[] = [];
+/**
+ * 当前移调（半音，音区疲劳处方的"移低小三度过渡"）。引擎移调后，判定的
+ * 参考音必须同步移调，否则整段都会被判成错——所有检测一律走 sungNotes()。
+ */
+let activeTranspose = 0;
+function sungNotes(): NoteModel[] {
+  if (activeTranspose === 0) return partNotes;
+  return partNotes.map((n) => ({ ...n, midi: n.midi + activeTranspose }));
+}
 let tracker: PhraseSummaryTracker | null = null;
 let entryTracker: EntryTracker | null = null;
 const interpreter = new PitchInterpreter();
@@ -145,7 +156,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   if (frames.length < 10) return;
   const stats = sessionStats({ frames });
   // 偏向声部诊断（核心差异化：被谁带跑）
-  const biasSpans = model ? analyzeBias(frames, partNotes, model.notes, selectedPart) : [];
+  const biasSpans = model ? analyzeBias(frames, sungNotes(), model.notes, selectedPart) : [];
   const biasText = biasSpans
     .map((s) => `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑（${s.noteCount} 个音）`)
     .join('；');
@@ -153,10 +164,13 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   const retestText = takeGuideLevel === 'none'
     ? `无引导复测：${retestPassed(stats.within50Pct) ? '✅ 通过' : '❌ 未通过'} · `
     : '';
+  // 移调过渡时的成绩不可比（换了调），不入历史也不上报指挥端
+  const comparable = activeTranspose === 0;
+  const scores = model ? measureScores(frames, measureStarts, model.total_beats) : {};
+
   // 上报指挥端 ScoreMatrix（填了名字才报；失败静默，不打断练习）
-  if (record && model) {
+  if (record && comparable && model) {
     const name = $<HTMLInputElement>('member-name').value.trim();
-    const scores = measureScores(frames, measureStarts, model.total_beats);
     if (name && Object.keys(scores).length > 0) {
       void fetch('/api/report', {
         method: 'POST',
@@ -169,7 +183,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   // 前后对比 + 历史记录（调试渲染不入库）
   let deltaText = '';
   let deltaPct: number | null = null;
-  if (record && model) {
+  if (record && comparable && model) {
     const prev = previousComparable(loadHistory(), model.title, selectedPart);
     if (prev) {
       deltaPct = stats.within50Pct - prev.within50Pct;
@@ -182,8 +196,24 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
       guideLevel: takeGuideLevel,
       within50Pct: stats.within50Pct,
       worstMeasure: stats.worstMeasure,
+      measures: Object.fromEntries(
+        Object.entries(scores).map(([m, s]) => [m, s]),
+      ), // 逐小节分：跨次识别"老大难"要用
     });
     renderHistoryList();
+  }
+
+  // 老大难小节：最近几遍反复栽在同一处——单次规则看不见，跨次才有
+  const recurring = record && comparable && model
+    ? recurringWeakMeasures(loadHistory(), model.title, selectedPart)
+    : [];
+  const recurringBox = $('recurring-note');
+  recurringBox.hidden = recurring.length === 0;
+  if (recurring.length > 0) {
+    recurringBox.textContent = '⟳ 老大难：'
+      + recurring.slice(0, 3)
+        .map((r) => `第 ${r.measure} 小节最近 ${r.totalTakes} 遍里错了 ${r.weakTakes} 遍（均分 ${r.avgScore}）`)
+        .join('；');
   }
 
   $('review-stats').textContent =
@@ -193,11 +223,14 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
     + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
-  renderReview($<HTMLCanvasElement>('review-canvas'), frames, partNotes);
+  renderReview($<HTMLCanvasElement>('review-canvas'), frames, sungNotes());
 
+  // 音区疲劳（提案第三条诊断规则）：高音区乐句后半段渐进偏低
+  const fatigueSpans = detectFatigue(frames, sungNotes());
   const rx = buildPrescriptions({
     entries,
     biasSpans,
+    fatigueSpans,
     within50Pct: stats.within50Pct,
     worstMeasure: stats.worstMeasure,
   });
@@ -210,7 +243,8 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     updateTaskCard();
   }
 
-  // 助理指挥点评（LLM 只拿结构化标签写解释与鼓励，判分与路由已在上面全部完成）
+  // 助理指挥点评：判定与路由已在上面全部完成，LLM 只拿【判定结论】+【逐句观察】
+  // 写解释与鼓励，外加提示规则没覆盖到的形态模式（提示不写回分数、不改处方）
   void requestCoachNote({
     pieceTitle: model?.title ?? '',
     part: selectedPart,
@@ -222,7 +256,10 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     entryIssues: entries.filter((e) => e.verdict !== 'ok')
       .map((e) => ({ measure: e.note.measure, verdict: VERDICT_CN[e.verdict] })),
     biasSpans: biasSpans.map((b) => ({ part: b.part, fromMeasure: b.fromMeasure, toMeasure: b.toMeasure })),
+    fatigueSpans: fatigueSpans.map((f) => ({ fromMeasure: f.fromMeasure, toMeasure: f.toMeasure, dropCents: f.dropCents })),
     prescriptions: rx.map((p) => ({ title: p.title })),
+    observation: buildObservation(frames, sungNotes()),
+    recurring: recurring.slice(0, 5),
   });
 }
 
@@ -241,9 +278,16 @@ async function requestCoachNote(diagnosis: Record<string, unknown>): Promise<voi
       body: JSON.stringify(diagnosis),
     });
     if (!resp.ok) throw new Error(String(resp.status));
-    const { text } = (await resp.json()) as { text: string };
+    const { text, pattern } = (await resp.json()) as { text: string; pattern: string | null };
     box.className = '';
     box.textContent = text;
+    // 模式提示：LLM 从形态里看出、规则还没覆盖的东西——标注为"提示"，不参与判分
+    if (pattern) {
+      const tag = document.createElement('span');
+      tag.className = 'coach-pattern';
+      tag.textContent = `发现的规律：${pattern}`;
+      box.append(tag);
+    }
   } catch {
     box.hidden = true; // 没配 LLM 或网络不通：当它不存在
   }
@@ -290,11 +334,32 @@ function renderPrescriptions(list: Prescription[]): void {
     const reason = document.createElement('p');
     reason.textContent = rx.reason;
     const btn = document.createElement('button');
-    btn.textContent = `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度）`;
+    btn.textContent = rx.transposeSemitones
+      ? `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度 · 移低小三度）`
+      : `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度）`;
     btn.addEventListener('click', () => startPrescription(rx));
     card.append(title, reason, btn);
+    if (rx.offlineHint) {
+      const hint = document.createElement('p');
+      hint.className = 'rx-offline';
+      hint.textContent = `🧑‍🏫 ${rx.offlineHint}`;
+      card.append(hint);
+    }
     box.append(card);
   }
+}
+
+/** 统一设移调：引擎、谱面、判定参考音、状态条一起走。 */
+function setTranspose(semitones: number): void {
+  activeTranspose = semitones;
+  engine.setTransposeSemitones(semitones);
+  renderer?.applyVisualTranspose(semitones);
+  const box = $('transpose-status');
+  box.hidden = semitones === 0;
+  if (semitones !== 0) {
+    box.textContent = `移调 ${semitones > 0 ? '+' : ''}${semitones} 半音（过渡练习，成绩不计入历史）`;
+  }
+  $('transpose-clear-btn').hidden = semitones === 0;
 }
 
 function startPrescription(rx: Prescription): void {
@@ -307,6 +372,8 @@ function startPrescription(rx: Prescription): void {
   $<HTMLSelectElement>('guide-level').value = rx.guideLevel;
   guideLevel = rx.guideLevel;
   activeRaisePart = rx.raisePart ?? null;
+  // 移调过渡（音区疲劳处方）：唱顺后手动调回原调复测
+  setTranspose(rx.transposeSemitones ?? 0);
   applyMixerDefaults();
   engine.seekToBeat(range.from);
   void play();
@@ -318,10 +385,10 @@ function startTakeRecording(): void {
     title: model.title,
     part: selectedPart,
     tempoMarks: model.tempo_marks,
-    notes: partNotes,
+    notes: sungNotes(),
   });
   // 进入检测只在真唱时开——只听不唱不该刷"漏进"
-  entryTracker = new EntryTracker(partNotes, model.tempo_marks);
+  entryTracker = new EntryTracker(sungNotes(), model.tempo_marks);
   takeEntries = [];
   takeGuideLevel = guideLevel;
 }
@@ -343,7 +410,9 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   const w = window as unknown as Record<string, unknown>;
   w.__osmd = renderer.osmd;
   w.__engine = engine;
-  w.__debugReview = (frames: unknown) => renderTakeReview(frames as SessionFrame[], []);
+  // 第二参数 true 时走完整记录路径（写历史/上报），用于验证跨次逻辑
+  w.__debugReview = (frames: unknown, record = false) =>
+    renderTakeReview(frames as SessionFrame[], [], record as boolean);
   w.__partNotes = () => partNotes;
   w.__model = () => model;
   w.__demoTrack = () => demoTrack;
@@ -351,6 +420,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
 
   buildMeasureMap(model);
   clearLoop();
+  setTranspose(0); // 换谱回原调
   loopStep = 1;
   updateTaskCard();
 
@@ -511,7 +581,7 @@ async function play(): Promise<void> {
   // currentTime 冻结——预备拍和正拍必须挂在同一个活的音频时钟上才对得齐）。
   if (ctx.state === 'suspended') await ctx.resume();
 
-  tracker = new PhraseSummaryTracker(partNotes, model.tempo_marks);
+  tracker = new PhraseSummaryTracker(sungNotes(), model.tempo_marks);
   interpreter.reset();
   dotDebouncer.reset();
   $('phrases').innerHTML = '';
@@ -772,7 +842,7 @@ async function toggleMic(): Promise<void> {
   await mic.start(ctx, getTimeMs, (frame) => {
     // beat 从（已补偿的）frame.t 反解，而非 engine.currentBeat——单一时间源
     const beat = model ? elapsedToBeat(frame.t, 0, model.tempo_marks) : 0;
-    const expected = expectedNoteAtBeat(beat, partNotes);
+    const expected = expectedNoteAtBeat(beat, sungNotes());
     const useOctaveNorm = $<HTMLInputElement>('octave-norm').checked;
     const midi = expected && useOctaveNorm && frame.conf >= MIN_CONFIDENCE_FOR_DOT
       ? octaveNormalize(frame.midi, expected.midi)
@@ -1022,7 +1092,13 @@ $('loop-clear-btn').addEventListener('click', clearLoop);
 $<HTMLSelectElement>('guide-level').addEventListener('change', (e) => {
   guideLevel = (e.target as HTMLSelectElement).value as GuideLevel;
   activeRaisePart = null; // 手动切档退出对抗模式
+  // 复测必须在原调进行（提案：移低小三度过渡 → 原调复测）
+  if (guideLevel === 'none' && activeTranspose !== 0) setTranspose(0);
   applyMixerDefaults();
+});
+$('transpose-clear-btn').addEventListener('click', () => {
+  stop();
+  setTranspose(0);
 });
 
 // ── 指挥端热力图 ──────────────────────────────────────────────────────────────

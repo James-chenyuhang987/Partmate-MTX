@@ -106,6 +106,8 @@
             </label>
             <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
             <button id="loop-clear-btn" hidden>取消循环</button>
+            <span id="transpose-status" hidden></span>
+            <button id="transpose-clear-btn" hidden>回原调</button>
             <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
             <span id="calib-status"></span>
             <label title="填名字后，每次跟唱的逐小节成绩会汇入指挥端热力图">名字
@@ -121,6 +123,7 @@
         <section class="card" id="review" hidden>
           <h2>演唱回顾</h2>
           <p id="review-stats"></p>
+          <p id="recurring-note" hidden></p>
           <p id="coach-note" hidden></p>
           <div id="review-scroll">
             <canvas id="review-canvas"></canvas>

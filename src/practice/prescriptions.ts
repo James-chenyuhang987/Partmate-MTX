@@ -6,12 +6,14 @@
  */
 import type { EntryResult } from '../pitch/entry-tracker';
 import type { BiasSpan } from '../pitch/bias';
+import type { FatigueSpan } from '../pitch/fatigue';
 
 export type GuideLevel = 'full' | 'weak' | 'none';
 
 export interface TakeData {
   entries: EntryResult[];
   biasSpans: BiasSpan[];
+  fatigueSpans: FatigueSpan[];
   within50Pct: number;
   worstMeasure: number | null;
 }
@@ -25,6 +27,10 @@ export interface Prescription {
   guideLevel: GuideLevel;
   /** 对抗练习：循环时调高的干扰声部 */
   raisePart?: string;
+  /** 移调过渡（音区疲劳处方：先移低小三度唱顺，再回原调复测） */
+  transposeSemitones?: number;
+  /** 线下动作提示（系统练不了的部分，例如发声方法要当面学） */
+  offlineHint?: string;
 }
 
 export const MAX_PRESCRIPTIONS = 3;
@@ -69,6 +75,21 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
       tempoMultiplier: 0.9,
       guideLevel: 'weak',
       raisePart: s.part,
+    });
+  }
+
+  // R2.5 音区疲劳（提案第三条诊断规则）：拆短 + 降速 + 移低小三度过渡，
+  // 并提示线下请教发声方法——气息问题系统练不会，只能当面学
+  for (const f of take.fatigueSpans) {
+    out.push({
+      title: '音区疲劳缓解',
+      reason: `第 ${f.fromMeasure}${f.toMeasure !== f.fromMeasure ? `–${f.toMeasure}` : ''} 小节后半句一路沉了 ${f.dropCents} 音分——是气息撑不住，不是听不准`,
+      fromMeasure: f.fromMeasure,
+      toMeasure: f.toMeasure,
+      tempoMultiplier: 0.8,
+      guideLevel: 'full',
+      transposeSemitones: -3, // 移低小三度过渡，唱顺后回原调复测
+      offlineHint: '这段建议线下请教老师的发声与气息方法',
     });
   }
 
