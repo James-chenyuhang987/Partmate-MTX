@@ -6,3 +6,6 @@ services:
       - "127.0.0.1:8017:8017" # 只暴露给本机 nginx，TLS 在宿主机做
     volumes:
       - ./data:/app/data # 指挥端 ScoreMatrix 持久化
+    env_file:
+      - path: .env # LLM 密钥（缺失则该功能自动关闭）
+        required: false

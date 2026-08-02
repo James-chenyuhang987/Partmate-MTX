@@ -21,6 +21,9 @@ import { tmpdir } from 'node:os';
 import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+// 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
+try { process.loadEnvFile(); } catch { /* 无 .env */ }
+
 const execFileP = promisify(execFile);
 const PORT = 8017;
 /** 容器里绑 0.0.0.0；本地开发默认只绑回环 */
@@ -322,10 +325,78 @@ function buildHeatmap(pieceTitle) {
   return { parts, members, memberCount: names.size, rowCount: rows.length };
 }
 
+// ── LLM 解释与鼓励（提案：只接收结构化诊断标签，不参与判分与路由）──────────────
+// key 只存服务端环境变量，浏览器永远拿不到。未配置时前端自动隐藏该模块。
+const LLM_BASE_URL = process.env.LLM_BASE_URL ?? 'https://ai.bnds.fun/v1';
+const LLM_MODEL = process.env.LLM_MODEL ?? 'gpt-5.4-mini';
+const LLM_API_KEY = process.env.LLM_API_KEY ?? '';
+const LLM_TIMEOUT_MS = 30_000;
+
+const LLM_SYSTEM = `你是中学/大学合唱团的助理指挥，正在给一位刚练完的团员写反馈。
+要求：
+- 用中文，2-3 句话，60-120 字，口语、具体、鼓励但不浮夸。
+- 只依据给到的诊断数据说话，绝不编造数据里没有的小节号或结论。
+- 先肯定一处做得好的（若数据里确实有），再点出最该改的一处，最后给一句可执行的下一步。
+- 不要用"作为AI""根据数据显示"这类开场，不要罗列条目，不要 Markdown。`;
+
+function buildDiagnosisPrompt(d) {
+  const lines = [
+    `曲目：${d.pieceTitle || '未命名'}，声部：${d.part || '未知'}`,
+    `引导档：${{ full: '全引导', weak: '弱引导', none: '无引导（复测）' }[d.guideLevel] ?? d.guideLevel}`,
+    `音准命中率（偏差≤50音分的帧占比）：${Math.round(d.within50Pct)}%`,
+  ];
+  if (d.worstMeasure != null) lines.push(`音准最薄弱：第 ${d.worstMeasure} 小节`);
+  if (d.deltaPct != null) lines.push(`较上次同曲同声部：${d.deltaPct >= 0 ? '提高' : '下降'} ${Math.abs(Math.round(d.deltaPct))}%`);
+  if (d.guideLevel === 'none') lines.push(`无引导复测：${d.retestPassed ? '通过' : '未通过'}（通过线 70%）`);
+  if (Array.isArray(d.entryIssues) && d.entryIssues.length > 0) {
+    lines.push(`进入问题：${d.entryIssues.slice(0, 4).map((e) => `第${e.measure}小节${e.verdict}`).join('、')}`);
+  }
+  if (Array.isArray(d.biasSpans) && d.biasSpans.length > 0) {
+    lines.push(`被带跑：${d.biasSpans.slice(0, 3).map((b) => `第${b.fromMeasure}${b.toMeasure !== b.fromMeasure ? `–${b.toMeasure}` : ''}小节被${b.part}带跑`).join('、')}`);
+  }
+  if (Array.isArray(d.prescriptions) && d.prescriptions.length > 0) {
+    lines.push(`系统已生成的处方：${d.prescriptions.slice(0, 3).map((p) => p.title).join('、')}`);
+  }
+  return lines.join('\n');
+}
+
+async function handleExplain(body) {
+  if (!LLM_API_KEY) return { status: 503, payload: { error: 'LLM 未配置' } };
+  const resp = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${LLM_API_KEY}` },
+    body: JSON.stringify({
+      model: LLM_MODEL,
+      messages: [
+        { role: 'system', content: LLM_SYSTEM },
+        { role: 'user', content: buildDiagnosisPrompt(body) },
+      ],
+    }),
+    signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+  });
+  if (!resp.ok) return { status: 502, payload: { error: `上游 ${resp.status}` } };
+  const data = await resp.json();
+  const text = data?.choices?.[0]?.message?.content?.trim();
+  if (!text) return { status: 502, payload: { error: '上游无内容' } };
+  return { status: 200, payload: { text } };
+}
+
 let busy = false;
 
 const server = createServer(async (req, res) => {
   try {
+    if (req.method === 'GET' && req.url === '/api/explain/status') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ enabled: Boolean(LLM_API_KEY) }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/explain') {
+      const body = JSON.parse((await readBody(req)).toString('utf8'));
+      const { status, payload } = await handleExplain(body);
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+      return;
+    }
     if (req.method === 'POST' && req.url === '/api/report') {
       const body = JSON.parse((await readBody(req)).toString('utf8'));
       const result = handleReport(body);

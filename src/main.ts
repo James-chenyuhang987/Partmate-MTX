@@ -168,11 +168,12 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
 
   // 前后对比 + 历史记录（调试渲染不入库）
   let deltaText = '';
+  let deltaPct: number | null = null;
   if (record && model) {
     const prev = previousComparable(loadHistory(), model.title, selectedPart);
     if (prev) {
-      const delta = stats.within50Pct - prev.within50Pct;
-      deltaText = ` · 较上次 ${delta >= 0 ? '↑' : '↓'}${Math.abs(delta).toFixed(0)}%`;
+      deltaPct = stats.within50Pct - prev.within50Pct;
+      deltaText = ` · 较上次 ${deltaPct >= 0 ? '↑' : '↓'}${Math.abs(deltaPct).toFixed(0)}%`;
     }
     appendHistory({
       timestamp: new Date().toISOString(),
@@ -207,6 +208,44 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     if (takeGuideLevel === 'none') loopStep = retestPassed(stats.within50Pct) ? 5 : 4;
     else loopStep = rx.length > 0 ? 3 : 2;
     updateTaskCard();
+  }
+
+  // 助理指挥点评（LLM 只拿结构化标签写解释与鼓励，判分与路由已在上面全部完成）
+  void requestCoachNote({
+    pieceTitle: model?.title ?? '',
+    part: selectedPart,
+    guideLevel: takeGuideLevel,
+    within50Pct: stats.within50Pct,
+    worstMeasure: stats.worstMeasure,
+    deltaPct,
+    retestPassed: retestPassed(stats.within50Pct),
+    entryIssues: entries.filter((e) => e.verdict !== 'ok')
+      .map((e) => ({ measure: e.note.measure, verdict: VERDICT_CN[e.verdict] })),
+    biasSpans: biasSpans.map((b) => ({ part: b.part, fromMeasure: b.fromMeasure, toMeasure: b.toMeasure })),
+    prescriptions: rx.map((p) => ({ title: p.title })),
+  });
+}
+
+const VERDICT_CN: Record<string, string> = { early: '抢拍', late: '滞后', missed: '漏进', ok: '' };
+
+/** 调本站 /api/explain（密钥只在服务端）；未配置或失败就静默隐藏。 */
+async function requestCoachNote(diagnosis: Record<string, unknown>): Promise<void> {
+  const box = $('coach-note');
+  box.hidden = false;
+  box.className = 'pending';
+  box.textContent = '助理指挥正在看你的这一遍…';
+  try {
+    const resp = await fetch('/api/explain', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(diagnosis),
+    });
+    if (!resp.ok) throw new Error(String(resp.status));
+    const { text } = (await resp.json()) as { text: string };
+    box.className = '';
+    box.textContent = text;
+  } catch {
+    box.hidden = true; // 没配 LLM 或网络不通：当它不存在
   }
 }
 
