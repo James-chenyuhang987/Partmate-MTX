@@ -14,15 +14,16 @@ const PAD_SEMITONES = 2;
 const GUTTER_LEFT = 34;
 const GUTTER_TOP = 14;
 
+/* 配色随"排练房"暗色主题（style.css 的 token） */
 const COLOR = {
-  green: '#2e9e44',
-  amber: '#e0a800',
-  red: '#d33c3c',
-  grey: '#9a9a9a',
-  bar: { green: 'rgba(46,158,68,0.35)', amber: 'rgba(224,168,0,0.35)', red: 'rgba(211,60,60,0.30)', grey: 'rgba(150,150,150,0.25)' },
-  barBorder: '#667',
-  grid: 'rgba(0,0,0,0.12)',
-  text: '#555',
+  green: '#58c08a',
+  amber: '#d9a441',
+  red: '#e2604f',
+  grey: '#8a847c',
+  bar: { green: 'rgba(88,192,138,0.30)', amber: 'rgba(217,164,65,0.30)', red: 'rgba(226,96,79,0.28)', grey: 'rgba(154,147,139,0.20)' },
+  barBorder: 'rgba(242,238,230,0.35)',
+  grid: 'rgba(242,238,230,0.10)',
+  text: '#9a938b',
 };
 
 function noteHitColor(hitPct: number | null): keyof typeof COLOR.bar {

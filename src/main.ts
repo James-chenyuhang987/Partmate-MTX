@@ -649,7 +649,8 @@ async function toggleMic(): Promise<void> {
 
   $('pitch-graph').hidden = false;
   if (liveGraph === null) {
-    liveGraph = new PitchGraphCanvas($('pitch-graph'));
+    // 背景跟"排练房"主题（默认色是上游的另一套深蓝）
+    liveGraph = new PitchGraphCanvas($('pitch-graph'), { backgroundColor: '#1b1920' });
   } else {
     liveGraph.clear();
   }

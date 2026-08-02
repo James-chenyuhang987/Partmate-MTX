@@ -75,7 +75,19 @@ export async function renderHeatmap(container: HTMLElement, pieceTitle: string, 
     }
   }
   wrap.append(table);
-  container.append(wrap, detail);
+
+  // 色阶图例
+  const legend = document.createElement('div');
+  legend.className = 'hm-legend';
+  for (const [cls, label] of [['hm-1', '< 40'], ['hm-2', '40–55'], ['hm-3', '55–70'], ['hm-4', '70–85'], ['hm-5', '≥ 85']] as const) {
+    const item = document.createElement('span');
+    const chip = document.createElement('i');
+    chip.className = cls;
+    item.append(chip, label);
+    legend.append(item);
+  }
+
+  container.append(wrap, legend, detail);
 
   // 最薄弱 Top5（借鉴其 weakest 列表）
   const entries: Array<{ part: string; measure: number; score: number }> = [];
