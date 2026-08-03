@@ -3,195 +3,302 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>声伴 PartMate</title>
+    <title>声伴 PartMate · 合唱专项陪练</title>
   </head>
   <body>
-    <header class="app-header">
-      <div class="brand"><span class="brand-icon">𝄐</span><span>声伴 PartMate</span></div>
-      <nav class="role-switch">
-        <button id="nav-practice" class="active">团员端</button>
-        <button id="nav-conductor">指挥端</button>
-      </nav>
-    </header>
-
-    <main>
-      <!-- ══ 团员端 · 今日练习 ══ -->
-      <div id="view-practice">
-        <div class="greeting">
-          <p id="greet-line">你好</p>
-          <h1>今天的练习</h1>
+    <!-- ══════════════ 首页（角色入口）══════════════ -->
+    <div id="view-home">
+      <header class="home-top">
+        <div class="brand">
+          <span class="brand-icon">𝄞</span>
+          <span class="brand-text">
+            <b>声伴 PartMate</b>
+            <i>合唱专项陪练与指挥分析</i>
+          </span>
         </div>
+      </header>
 
-        <!-- 任务卡：曲目 + 五步流程 + 主行动（布局照 base44 版 TaskCard/LoopStepper） -->
-        <section class="card task-card">
-          <div class="task-head">
-            <div>
-              <div class="task-title" id="task-title">还没有加载曲目</div>
-              <div class="task-meta" id="task-meta">加载示例，或导入 MusicXML / 扫描纸谱</div>
+      <section class="hero">
+        <span class="hero-badge"><i class="dot"></i>音准 · 节奏 · 时值 · 进入 · 完整度</span>
+        <h1>
+          <em>五维陪练</em>，让合唱训练<br />
+          不再只看<u>音准</u>
+        </h1>
+        <p class="hero-lead">
+          从「跟练 → 练习反馈 → 专项练习 → 无引导复测 → 练习报告」完整闭环，
+          独立检测节奏早晚、音符时值、漏唱与休止，并生成指挥端多维热力图。
+        </p>
+
+        <div class="role-cards">
+          <button id="home-student" class="role-card">
+            <span class="rc-icon accent" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8" />
+              </svg>
+            </span>
+            <b>团员练习端</b>
+            <p>跟练、查看五维练习反馈、完成专项练习与无引导复测</p>
+            <span class="rc-go accent-fg">进入练习 →</span>
+          </button>
+
+          <button id="home-conductor" class="role-card">
+            <span class="rc-icon brass" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M4 20V10M10 20V4M16 20v-7M22 20V7" />
+              </svg>
+            </span>
+            <b>指挥分析端</b>
+            <p>查看全团多维热力图、逐小节掌握度与薄弱位置分布</p>
+            <span class="rc-go brass-fg">查看仪表盘 →</span>
+          </button>
+        </div>
+      </section>
+
+      <footer class="home-foot">声伴 PartMate © 2026 · 合唱专项陪练系统</footer>
+    </div>
+
+    <!-- ══════════════ 团员端（五步向导）══════════════ -->
+    <div id="view-practice" hidden>
+      <header class="practice-top">
+        <div class="ptop-row">
+          <button id="back-home" class="ghost">‹ 返回</button>
+          <div class="ptop-piece">
+            <span class="ptop-note">♪</span>
+            <b id="task-title">还没有加载曲目</b>
+            <span id="task-meta">加载示例，或导入 MusicXML / 扫描纸谱</span>
+          </div>
+        </div>
+        <div class="stepper" id="stepper">
+          <button class="step" data-step="1"><i>🎤</i><span>跟练</span></button>
+          <span class="step-line"></span>
+          <button class="step" data-step="2"><i>📊</i><span>练习反馈</span></button>
+          <span class="step-line"></span>
+          <button class="step" data-step="3"><i>🎯</i><span>专项练习</span></button>
+          <span class="step-line"></span>
+          <button class="step" data-step="4"><i>↻</i><span>无引导复测</span></button>
+          <span class="step-line"></span>
+          <button class="step" data-step="5"><i>🏆</i><span>练习报告</span></button>
+        </div>
+      </header>
+
+      <main class="practice-main">
+        <!-- ── 第 1 步：跟练 ── -->
+        <section class="pane" id="pane-1">
+          <div class="card">
+            <p class="field-label">选择声部</p>
+            <div class="pills" id="part-pills">
+              <span class="pills-empty">加载曲目后可选择声部</span>
+            </div>
+            <select id="part-select" hidden></select>
+
+            <div id="pitch-toolbar" hidden>
+              <b>音高校正</b>
+              <span id="pitch-sel-label">点谱面上的音符选中（↑↓=移一线/间，Alt+↑↓=半音，Shift+↑↓=八度）</span>
+              <button id="pe-step-up">↑ 音级</button>
+              <button id="pe-step-down">↓ 音级</button>
+              <button id="pe-up">♯ 半音</button>
+              <button id="pe-down">♭ 半音</button>
+              <button id="pe-oct-up">↑ 八度</button>
+              <button id="pe-oct-down">↓ 八度</button>
+              <button id="pe-done" class="primary">完成</button>
+              <button id="pe-cancel">取消</button>
+            </div>
+
+            <div id="live">
+              <span id="live-dot" data-color="grey"></span>
+              <span id="live-note">…</span>
+            </div>
+            <div id="score" title="点击任意小节即可定位播放"></div>
+            <div id="lyric-line" hidden></div>
+            <div id="pitch-graph" hidden></div>
+
+            <div class="transport">
+              <button id="stop-btn" class="round" title="停止（并出复盘）">⏹</button>
+              <button id="play-btn" class="round round-lg primary" title="播放">▶</button>
+              <button id="pause-btn" class="round" title="暂停">⏸</button>
+            </div>
+            <div class="transport-sub">
+              <button id="mic-btn" class="primary">开始跟唱</button>
+              <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
+              <button id="loop-clear-btn" hidden>取消循环</button>
+              <span id="transpose-status" hidden></span>
+              <button id="transpose-clear-btn" hidden>回原调</button>
+            </div>
+            <p class="hint">点击播放开始跟练，系统实时检测音准 / 进入 / 偏向。点谱面任意小节即可定位，Shift+点击两次设循环区间。</p>
+          </div>
+
+          <div class="card">
+            <h2>曲目</h2>
+            <div class="row" id="loader">
+              <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" />
+              <button id="sample-btn">加载示例曲目</button>
+              <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
+                扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
+              </label>
+              <label class="scan-label" title="上传老师的范唱/示范录音，自动对齐到谱面：点谱即定位音频，可替代合成引导音">
+                上传范唱 <input type="file" id="demo-input" accept="audio/*" hidden />
+              </label>
+              <button id="export-btn" hidden>导出 MusicXML</button>
+              <button id="pitch-edit-btn" hidden title="点谱面音符选中，↑↓改音高（改不了节奏——节奏错误请走 MuseScore）">校正音高</button>
+              <span id="scan-progress" hidden>
+                <span id="scan-bar-track"><span id="scan-bar"></span></span>
+                <span id="scan-time"></span>
+              </span>
+              <span id="status"></span>
+            </div>
+            <p id="omr-banner" hidden>
+              ⚠ 当前谱面来自 OMR 识别，<b>尚未人工校对</b>——识别错误会把唱对的地方判成错。
+              请「导出 MusicXML」→ 在 MuseScore 中校对 → 重新导入后再用于跟唱检测。
+              <span id="omr-suspects"></span>
+            </p>
+          </div>
+
+          <div class="card">
+            <h2>练习设置</h2>
+            <div class="row" id="controls">
+              <label>速度 <span id="tempo-label">100%</span>
+                <input type="range" id="tempo" min="0.5" max="1.25" step="0.05" value="1" />
+              </label>
+              <label title="全引导→弱引导→无引导（复测）：逐档撤掉自己声部的引导音">引导
+                <select id="guide-level">
+                  <option value="full" selected>全引导</option>
+                  <option value="weak">弱引导</option>
+                  <option value="none">无引导（复测）</option>
+                </select>
+              </label>
+              <label id="demo-source-label" hidden>音源
+                <select id="demo-source">
+                  <option value="demo">范唱音频</option>
+                  <option value="synth">合成钢琴</option>
+                </select>
+              </label>
+              <label id="demo-offset-label" hidden title="对齐微调：正值 = 音频比谱面晚（秒）">微调
+                <input type="number" id="demo-offset" step="0.1" value="0" style="width:4.5em" />
+              </label>
+              <label title="男声按记谱高八度演唱时自动归一（取距参考音最近的八度）">
+                <input type="checkbox" id="octave-norm" checked /> 八度归一
+              </label>
+              <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
+              <span id="calib-status"></span>
+              <label title="填名字后，每次跟唱的逐小节成绩会汇入指挥端热力图">名字
+                <input type="text" id="member-name" placeholder="团员姓名" style="width:6em" />
+              </label>
+            </div>
+            <div id="mixer-panel">
+              <h3>分声部混音台</h3>
+              <div id="mixer"></div>
             </div>
           </div>
-          <div class="stepper" id="stepper">
-            <div class="step" data-step="1"><i>🎤</i><span>跟练</span></div>
-            <div class="step-line"></div>
-            <div class="step" data-step="2"><i>🩺</i><span>诊断</span></div>
-            <div class="step-line"></div>
-            <div class="step" data-step="3"><i>💊</i><span>处方</span></div>
-            <div class="step-line"></div>
-            <div class="step" data-step="4"><i>↻</i><span>复测</span></div>
-            <div class="step-line"></div>
-            <div class="step" data-step="5"><i>🏆</i><span>评估</span></div>
-          </div>
-          <button class="primary task-start" id="task-start">开始跟练 ›</button>
-        </section>
 
-        <p class="flow-tip">✦ 练习流程：跟引导音演唱 → 查看乐句级反馈 → 针对薄弱小节重练 → 无引导复测验证独立性</p>
-
-        <section class="card">
-          <h2>曲目</h2>
-          <div class="row" id="loader">
-            <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" />
-            <button id="sample-btn">加载示例曲目</button>
-            <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
-              扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
-            </label>
-            <label class="scan-label" title="上传老师的范唱/示范录音，自动对齐到谱面：点谱即定位音频，可替代合成引导音">
-              上传范唱 <input type="file" id="demo-input" accept="audio/*" hidden />
-            </label>
-            <button id="export-btn" hidden>导出 MusicXML</button>
-            <button id="pitch-edit-btn" hidden title="点谱面音符选中，↑↓改音高（改不了节奏——节奏错误请走 MuseScore）">校正音高</button>
-            <span id="scan-progress" hidden>
-              <span id="scan-bar-track"><span id="scan-bar"></span></span>
-              <span id="scan-time"></span>
-            </span>
-            <span id="status"></span>
-          </div>
-          <p id="omr-banner" hidden>
-            ⚠ 当前谱面来自 OMR 识别，<b>尚未人工校对</b>——识别错误会把唱对的地方判成错。
-            请「导出 MusicXML」→ 在 MuseScore 中校对 → 重新导入后再用于跟唱检测。
-            <span id="omr-suspects"></span>
+          <p class="tip-card">
+            <span class="tip-icon">💡</span>
+            跟练时请佩戴耳机并在安静环境中演唱——外放会让麦克风收到伴奏，音准判定全部失真。
+            唱完自动进入「练习反馈」，可查看五维评分与钢琴卷帘。
           </p>
         </section>
 
-        <section class="card">
-          <h2>跟练控制</h2>
-          <div class="row" id="controls">
-            <label>我的声部
-              <select id="part-select"></select>
-            </label>
-            <button id="play-btn" class="primary">▶ 播放</button>
-            <button id="pause-btn">⏸ 暂停</button>
-            <button id="stop-btn">⏹ 停止</button>
-            <label>速度 <span id="tempo-label">100%</span>
-              <input type="range" id="tempo" min="0.5" max="1.25" step="0.05" value="1" />
-            </label>
-            <button id="mic-btn" class="primary">开始跟唱</button>
-            <label id="demo-source-label" hidden>音源
-              <select id="demo-source">
-                <option value="demo">范唱音频</option>
-                <option value="synth">合成钢琴</option>
-              </select>
-            </label>
-            <label id="demo-offset-label" hidden title="对齐微调：正值 = 音频比谱面晚（秒）">微调
-              <input type="number" id="demo-offset" step="0.1" value="0" style="width:4.5em" />
-            </label>
-            <label title="全引导→弱引导→无引导（复测）：逐档撤掉自己声部的引导音">引导
-              <select id="guide-level">
-                <option value="full" selected>全引导</option>
-                <option value="weak">弱引导</option>
-                <option value="none">无引导（复测）</option>
-              </select>
-            </label>
-            <label title="男声按记谱高八度演唱时自动归一（取距参考音最近的八度）">
-              <input type="checkbox" id="octave-norm" checked /> 八度归一
-            </label>
-            <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
-            <button id="loop-clear-btn" hidden>取消循环</button>
-            <span id="transpose-status" hidden></span>
-            <button id="transpose-clear-btn" hidden>回原调</button>
-            <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
-            <span id="calib-status"></span>
-            <label title="填名字后，每次跟唱的逐小节成绩会汇入指挥端热力图">名字
-              <input type="text" id="member-name" placeholder="团员姓名" style="width:6em" />
-            </label>
-          </div>
-          <div id="mixer-panel">
-            <h3>分声部混音台</h3>
-            <div id="mixer"></div>
-          </div>
+        <!-- ── 第 2 步：练习反馈 ── -->
+        <section class="pane" id="pane-2" hidden>
+          <div class="metric-grid" id="metric-grid"></div>
+          <section class="card" id="review" hidden>
+            <h2>演唱回顾</h2>
+            <p id="review-stats"></p>
+            <p id="recurring-note" hidden></p>
+            <p id="coach-note" hidden></p>
+            <div id="review-scroll">
+              <canvas id="review-canvas"></canvas>
+            </div>
+          </section>
+          <p class="pane-empty" id="review-empty">
+            还没有本次跟唱数据——回到「跟练」戴上耳机唱一遍，这里会出现五维评分、钢琴卷帘与助理指挥点评。
+          </p>
+          <section class="card" id="feedback">
+            <h2>乐句 / 进入判定</h2>
+            <ul id="phrases"></ul>
+          </section>
         </section>
 
-        <section class="card" id="review" hidden>
-          <h2>演唱回顾</h2>
-          <p id="review-stats"></p>
-          <p id="recurring-note" hidden></p>
-          <p id="coach-note" hidden></p>
-          <div id="review-scroll">
-            <canvas id="review-canvas"></canvas>
+        <!-- ── 第 3 步：专项练习 ── -->
+        <section class="pane" id="pane-3" hidden>
+          <div class="card icon-head">
+            <span class="ih-icon">🎯</span>
+            <span>
+              <b>推荐专项练习</b>
+              <i>按「进入 &gt; 节奏 &gt; 音准」优先级，从本次判定结论自动开出的处方；点开始即自动设好循环区间、速度与引导档。</i>
+            </span>
           </div>
           <div id="prescriptions"></div>
+          <p class="pane-empty" id="rx-empty">
+            暂无处方——本次没有检测到需要专项训练的问题，或还没有跟唱数据。
+          </p>
         </section>
+
+        <!-- ── 第 4 步：无引导复测 ── -->
+        <section class="pane" id="pane-4" hidden>
+          <div class="card">
+            <h2>无引导复测</h2>
+            <p class="subtitle">撤掉自己声部的引导音，在原调下重唱一遍，检验是否真的独立唱得住。</p>
+            <div id="retest-panel"></div>
+          </div>
+        </section>
+
+        <!-- ── 第 5 步：练习报告 ── -->
+        <section class="pane" id="pane-5" hidden>
+          <div class="card report-card" id="report-head"></div>
+          <section class="card" id="history">
+            <h2>练习历史</h2>
+            <ul id="history-list"></ul>
+            <p id="history-empty" class="pane-empty">还没有练习记录——回到「跟练」唱一遍，成绩会记在这里。</p>
+          </section>
+        </section>
+      </main>
+
+      <div class="action-bar">
+        <span class="ab-step">当前步骤：<b id="step-label">跟练</b></span>
+        <button class="primary" id="task-start">开始跟练 ›</button>
+      </div>
+    </div>
+
+    <!-- ══════════════ 指挥端 ══════════════ -->
+    <div id="view-conductor" hidden>
+      <aside class="side-nav">
+        <div class="side-brand">
+          <span class="brand-icon">𝄞</span>
+          <span class="side-brand-text"><b>声伴</b><i>指挥端</i></span>
+        </div>
+        <nav class="side-links">
+          <button id="side-dashboard" class="active"><i>▦</i><span>数据仪表盘</span></button>
+        </nav>
+        <button id="side-home" class="side-foot"><i>⌂</i><span>返回首页</span></button>
+      </aside>
+
+      <main class="cond-main">
+        <h1>数据仪表盘</h1>
+        <p class="subtitle" id="cond-sub">声部 × 小节 · 一眼识别全团薄弱位置</p>
+
+        <div class="stat-grid">
+          <div class="stat-card"><span class="st-label">上报团员</span><b id="stat-members">—</b><i id="stat-members-sub">等待上报</i></div>
+          <div class="stat-card"><span class="st-label">曲目</span><b id="stat-pieces">—</b><i>已有练习记录</i></div>
+          <div class="stat-card"><span class="st-label">谱面长度</span><b id="stat-measures">—</b><i>小节</i></div>
+          <div class="stat-card"><span class="st-label">薄弱小节</span><b id="stat-weak">—</b><i>全团均分 &lt; 60</i></div>
+        </div>
 
         <section class="card">
-          <div id="pitch-toolbar" hidden>
-            <b>音高校正</b>
-            <span id="pitch-sel-label">点谱面上的音符选中（↑↓=移一线/间，Alt+↑↓=半音，Shift+↑↓=八度）</span>
-            <button id="pe-step-up">↑ 音级</button>
-            <button id="pe-step-down">↓ 音级</button>
-            <button id="pe-up">♯ 半音</button>
-            <button id="pe-down">♭ 半音</button>
-            <button id="pe-oct-up">↑ 八度</button>
-            <button id="pe-oct-down">↓ 八度</button>
-            <button id="pe-done" class="primary">完成</button>
-            <button id="pe-cancel">取消</button>
-          </div>
-          <div id="live">
-            <span id="live-dot" data-color="grey"></span>
-            <span id="live-note">…</span>
-          </div>
-          <div id="score" title="点击任意小节即可定位播放"></div>
-          <div id="lyric-line" hidden></div>
-          <div id="pitch-graph" hidden></div>
-        </section>
-
-        <section class="card" id="feedback">
-          <h2>乐句反馈</h2>
-          <ul id="phrases"></ul>
-        </section>
-      </div>
-
-      <!-- ══ 团员端 · 练习历史 ══ -->
-      <div id="view-history" hidden>
-        <div class="greeting"><h1>练习历史</h1></div>
-        <section class="card" id="history">
-          <ul id="history-list"></ul>
-          <p id="history-empty" class="empty-state">还没有练习记录——回到「今日练习」唱一遍，成绩会记在这里。</p>
-        </section>
-      </div>
-
-      <!-- ══ 指挥端 · 全团热力图 ══ -->
-      <div id="view-conductor" hidden>
-        <div class="greeting"><h1>全团掌握度热力图</h1></div>
-        <section class="card">
-          <p class="subtitle">声部 × 小节 · 一眼识别全团薄弱位置</p>
-          <div class="row">
-            <select id="piece-select"></select>
-            <button id="conductor-refresh">刷新</button>
+          <div class="card-head">
+            <span>
+              <b>小节掌握度热力图</b>
+              <i>点格子看该团员该小节的详细问题</i>
+            </span>
+            <span class="row">
+              <select id="piece-select"></select>
+              <button id="conductor-refresh">刷新</button>
+            </span>
           </div>
           <div id="heatmap"></div>
         </section>
-      </div>
-    </main>
-
-    <!-- 底部固定导航（布局照 base44 版 AppShell） -->
-    <nav class="bottom-nav">
-      <div class="nav-group" id="nav-student-tabs">
-        <button data-view="practice" class="active"><i>♪</i><span>今日练习</span></button>
-        <button data-view="history"><i>🕘</i><span>练习历史</span></button>
-      </div>
-      <div class="nav-group" id="nav-conductor-tabs" hidden>
-        <button data-view="conductor" class="active"><i>▦</i><span>全团热力图</span></button>
-      </div>
-    </nav>
+      </main>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

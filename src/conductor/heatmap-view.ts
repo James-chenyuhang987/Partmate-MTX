@@ -20,21 +20,26 @@ function cellClass(score: number): string {
   return 'hm-1';
 }
 
-export async function renderHeatmap(container: HTMLElement, pieceTitle: string, totalMeasures: number): Promise<void> {
+/** 概览数字（指挥端仪表盘的统计卡用）；数据不可用时返回 null。 */
+export interface HeatmapSummary { memberCount: number; weakCount: number }
+
+export async function renderHeatmap(
+  container: HTMLElement, pieceTitle: string, totalMeasures: number,
+): Promise<HeatmapSummary | null> {
   container.textContent = '加载中…';
   let data: HeatmapData;
   try {
     data = await (await fetch(`/api/heatmap?piece=${encodeURIComponent(pieceTitle)}`)).json() as HeatmapData;
   } catch {
     container.textContent = '热力图加载失败（需要 npm run omr 服务）';
-    return;
+    return null;
   }
 
   container.textContent = '';
   const parts = Object.keys(data.parts).sort();
   if (parts.length === 0) {
     container.textContent = `《${pieceTitle || '未命名'}》还没有任何上报数据——填好名字，让团员们唱起来。`;
-    return;
+    return null;
   }
 
   const info = document.createElement('p');
@@ -112,4 +117,6 @@ export async function renderHeatmap(container: HTMLElement, pieceTitle: string, 
       + `团员可用"对抗练习"在干扰声部下巩固该段。`;
     container.append(tip);
   }
+
+  return { memberCount: data.memberCount, weakCount: entries.filter((e) => e.score < 60).length };
 }

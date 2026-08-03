@@ -53,7 +53,8 @@ export function renderReview(
 
   // 宽度按拍数给足（长谱在外层容器里横向滚动查看），短谱至少铺满容器
   const PX_PER_BEAT = 28;
-  const containerW = canvas.parentElement?.clientWidth ?? 800;
+  // || 而非 ??：面板隐藏时 clientWidth 是 0（不是 null），画布会缩成一条线
+  const containerW = canvas.parentElement?.clientWidth || 800;
   const dpr = window.devicePixelRatio || 1;
   const cssW = Math.max(containerW, Math.ceil(beatMaxAll * PX_PER_BEAT) + GUTTER_LEFT);
   canvas.style.width = `${cssW}px`;

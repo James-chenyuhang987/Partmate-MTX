@@ -35,7 +35,9 @@ import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { detectFatigue } from './pitch/fatigue';
 import { buildObservation } from './pitch/observation';
-import { buildPrescriptions, retestPassed, type GuideLevel, type Prescription } from './practice/prescriptions';
+import {
+  buildPrescriptions, RETEST_PASS_PCT, retestPassed, type GuideLevel, type Prescription,
+} from './practice/prescriptions';
 import { appendHistory, loadHistory, previousComparable, recurringWeakMeasures } from './practice/history';
 import { measureScores } from './practice/measure-scores';
 import { renderHeatmap } from './conductor/heatmap-view';
@@ -230,7 +232,6 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
     + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
-  renderReview($<HTMLCanvasElement>('review-canvas'), frames, sungNotes());
 
   // 音区疲劳（提案第三条诊断规则）：高音区乐句后半段渐进偏低
   const fatigueSpans = detectFatigue(frames, sungNotes());
@@ -243,12 +244,28 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   });
   renderPrescriptions(rx);
 
-  // 推进五步流程（语义照 base44 版 getLoopStep）
-  if (record) {
-    if (takeGuideLevel === 'none') loopStep = retestPassed(stats.within50Pct) ? 5 : 4;
-    else loopStep = rx.length > 0 ? 3 : 2;
-    updateTaskCard();
-  }
+  // 本次成绩留档：分步面板按需重绘（画布在隐藏的面板里量不到宽度）
+  lastTake = {
+    frames,
+    summary: {
+      within50Pct: stats.within50Pct,
+      within100Pct: stats.within100Pct,
+      worstMeasure: stats.worstMeasure,
+      entriesOk: entries.filter((e) => e.verdict === 'ok').length,
+      entriesTotal: entries.length,
+      missed: entries.filter((e) => e.verdict === 'missed').length,
+      guideLevel: takeGuideLevel,
+      deltaPct,
+      passed: retestPassed(stats.within50Pct),
+      transposed: activeTranspose !== 0,
+    },
+  };
+
+  // 唱完自动落到对应步骤（语义照 base44 版 getLoopStep）：
+  // 复测通过看报告，复测未过留在复测页，其余进练习反馈。
+  showStep(takeGuideLevel === 'none'
+    ? (retestPassed(stats.within50Pct) ? 5 : 4)
+    : 2);
 
   // 助理指挥点评：判定与路由已在上面全部完成，LLM 只拿【判定结论】+【逐句观察】
   // 写解释与鼓励，外加提示规则没覆盖到的形态模式（提示不写回分数、不改处方）
@@ -371,6 +388,7 @@ function setTranspose(semitones: number): void {
 
 function startPrescription(rx: Prescription): void {
   stop();
+  showStep(1); // 处方练习也要看着谱子唱（循环区间会画在光标上）
   const range = measureRangeToBeats(rx.fromMeasure, rx.toMeasure);
   setLoopBeats(range.from, range.to);
   const tempoSlider = $<HTMLInputElement>('tempo');
@@ -408,6 +426,19 @@ void soundfont.load(ctx).catch((err) => {
 /** 最近加载的谱源（导出 MusicXML 用）；OMR 结果时 fromOmr=true 显示校对横幅 */
 let loadedSource: { blob: Blob; name: string; fromOmr: boolean } | null = null;
 
+/**
+ * 谱面在隐藏的分步面板里排版出来的宽度是 0（OSMD 按容器宽度断行），
+ * 所以隐藏时加载的谱子要等面板露出来再重排一次。
+ */
+let pendingScoreRender = false;
+
+function applyPendingScoreRender(): void {
+  if (!pendingScoreRender || !renderer?.loaded) return;
+  pendingScoreRender = false;
+  renderer.osmd.render();
+  dimOtherParts(renderer.osmd, selectedPart);
+}
+
 async function loadScore(source: File | string, fromOmr = false): Promise<void> {
   const container = $('score');
   container.innerHTML = '';
@@ -429,8 +460,8 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   buildMeasureMap(model);
   clearLoop();
   setTranspose(0); // 换谱回原调
-  loopStep = 1;
-  updateTaskCard();
+  pendingScoreRender = $('pane-1').hidden || $('view-practice').hidden;
+  showStep(1);
 
   // 换谱后旧范唱的对齐失效
   demoTrack?.stop();
@@ -469,9 +500,38 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   $('status').textContent = `已加载《${model.title || '未命名'}》 — ${model.parts.length} 个声部，共 ${Math.ceil(model.total_beats / 4)} 小节`;
 }
 
+/** 声部按钮组（照 base44 版的药丸选择器）；隐藏的 #part-select 仍是取值的唯一真源。 */
+const PART_COLORS = ['#c9a84c', '#4a9ebf', '#7bc4a0', '#9b7bc4', '#e07a35', '#d97b9b'];
+
+function renderPartPills(): void {
+  const box = $('part-pills');
+  box.innerHTML = '';
+  const parts = model?.parts ?? [];
+  if (parts.length === 0) {
+    const hint = document.createElement('span');
+    hint.className = 'pills-empty';
+    hint.textContent = '加载曲目后可选择声部';
+    box.append(hint);
+    return;
+  }
+  parts.forEach((part, i) => {
+    const pill = document.createElement('button');
+    pill.className = part === selectedPart ? 'pill active' : 'pill';
+    pill.textContent = part; // 声部名来自上传的文件——只走 textContent
+    if (part === selectedPart) pill.style.background = PART_COLORS[i % PART_COLORS.length];
+    pill.addEventListener('click', () => {
+      const select = $<HTMLSelectElement>('part-select');
+      select.value = part;
+      select.dispatchEvent(new Event('change')); // 走原有的 change 链（selectPart + engine）
+    });
+    box.append(pill);
+  });
+}
+
 function selectPart(part: string): void {
   selectedPart = part;
   partNotes = model ? model.notes.filter((n) => n.part === part) : [];
+  renderPartPills();
   applyMixerDefaults();
   if (renderer?.loaded) dimOtherParts(renderer.osmd, part);
   if (model) updateTaskCard();
@@ -833,8 +893,8 @@ async function toggleMic(): Promise<void> {
 
   $('pitch-graph').hidden = false;
   if (liveGraph === null) {
-    // 背景跟"排练房"主题（默认色是上游的另一套深蓝）
-    liveGraph = new PitchGraphCanvas($('pitch-graph'), { backgroundColor: '#1b1920' });
+    // 背景跟主题（默认色是上游的另一套深蓝）
+    liveGraph = new PitchGraphCanvas($('pitch-graph'), { backgroundColor: '#0d1a26' });
   } else {
     liveGraph.clear();
   }
@@ -1179,56 +1239,75 @@ function refreshConductorHeatmap(): void {
   const title = $<HTMLSelectElement>('piece-select').value;
   const info = pieces.find((p) => p.pieceTitle === title);
   if (!info) return;
-  void renderHeatmap($('heatmap'), title, info.maxMeasure);
+  $('cond-sub').textContent = `《${title || '未命名'}》· 声部 × 小节 · 一眼识别全团薄弱位置`;
+  $('stat-pieces').textContent = String(pieces.length);
+  $('stat-measures').textContent = String(info.maxMeasure);
+  $('stat-members').textContent = String(info.memberCount);
+  void renderHeatmap($('heatmap'), title, info.maxMeasure).then((sum) => {
+    $('stat-weak').textContent = sum ? String(sum.weakCount) : '—';
+    $('stat-members-sub').textContent = sum ? '本曲已上报' : '等待上报';
+  });
 }
 
-type ViewName = 'practice' | 'history' | 'conductor';
+type ViewName = 'home' | 'practice' | 'conductor';
 
 function showView(view: ViewName): void {
+  $('view-home').hidden = view !== 'home';
   $('view-practice').hidden = view !== 'practice';
-  $('view-history').hidden = view !== 'history';
   $('view-conductor').hidden = view !== 'conductor';
-  const conductorRole = view === 'conductor';
-  $('nav-practice').classList.toggle('active', !conductorRole);
-  $('nav-conductor').classList.toggle('active', conductorRole);
-  // 底部导航按角色换组（照 base44 版 AppShell）
-  $('nav-student-tabs').hidden = conductorRole;
-  $('nav-conductor-tabs').hidden = !conductorRole;
-  document.querySelectorAll<HTMLButtonElement>('.nav-group button').forEach((b) => {
-    b.classList.toggle('active', b.dataset.view === view);
-  });
-  if (conductorRole) {
-    stop(); // 切到指挥端就别继续放音频了
-    void loadConductorPage();
-  }
-  if (view === 'history') renderHistoryList();
-  const hash = view === 'practice' ? '' : `#${view}`;
+  if (view !== 'practice') stop(); // 离开练习页就别继续放音频了
+  if (view === 'conductor') void loadConductorPage();
+  if (view === 'practice') applyPendingScoreRender(); // 隐藏时排版的谱面宽度是错的
+  const hash = view === 'home' ? '' : `#${view}`;
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
 }
 
-$('nav-practice').addEventListener('click', () => showView('practice'));
-$('nav-conductor').addEventListener('click', () => showView('conductor'));
-document.querySelectorAll<HTMLButtonElement>('.nav-group button').forEach((b) => {
-  b.addEventListener('click', () => showView(b.dataset.view as ViewName));
-});
+$('home-student').addEventListener('click', () => showView('practice'));
+$('home-conductor').addEventListener('click', () => showView('conductor'));
+$('back-home').addEventListener('click', () => showView('home'));
+$('side-home').addEventListener('click', () => showView('home'));
 $('piece-select').addEventListener('change', refreshConductorHeatmap);
 $('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
-if (location.hash === '#conductor' || location.hash === '#history') {
+if (location.hash === '#conductor' || location.hash === '#practice') {
   showView(location.hash.slice(1) as ViewName);
 }
 
-// ── 问候 + 任务卡 + 五步流程条（跟练→诊断→处方→复测→评估）────────────────────
-{
-  const hour = new Date().getHours();
-  $('greet-line').textContent = hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
+// ══ 五步向导（跟练 → 练习反馈 → 专项练习 → 无引导复测 → 练习报告）══════════════
+// 结构照 base44 版新 UI：每步一个面板，顶部流程条 + 底部固定行动按钮。
+
+/** 本次跟唱留下的成绩（分步面板按需重绘要用） */
+interface TakeSummary {
+  within50Pct: number;
+  within100Pct: number;
+  worstMeasure: number | null;
+  entriesOk: number;
+  entriesTotal: number;
+  missed: number;
+  guideLevel: GuideLevel;
+  deltaPct: number | null;
+  passed: boolean;
+  transposed: boolean;
 }
+let lastTake: { frames: SessionFrame[]; summary: TakeSummary } | null = null;
 
-/** 当前练习环节（语义照 base44 版 getLoopStep）：1 跟练 2 诊断 3 处方 4 复测 5 评估 */
-let loopStep = 1;
-
-const STEP_ACTION: Record<number, string> = {
-  1: '开始跟练 ›', 2: '查看诊断 ›', 3: '开始处方练习 ›', 4: '无引导复测 ›', 5: '查看评估 ›',
+const STEP_NAMES: Record<number, string> = {
+  1: '跟练', 2: '练习反馈', 3: '专项练习', 4: '无引导复测', 5: '练习报告',
 };
+const STEP_ACTION: Record<number, string> = {
+  1: '开始跟练 ›', 2: '查看专项练习 ›', 3: '开始无引导复测 ›', 4: '开始复测 ↻', 5: '再练一遍 ›',
+};
+let currentStep = 1;
+
+function showStep(step: number): void {
+  currentStep = step;
+  for (let i = 1; i <= 5; i++) $(`pane-${i}`).hidden = i !== step;
+  if (step === 1) applyPendingScoreRender();
+  if (step === 2) renderFeedbackPane();
+  if (step === 3) $('rx-empty').hidden = $('prescriptions').childElementCount > 0;
+  if (step === 4) renderRetestPane();
+  if (step === 5) { renderReportPane(); renderHistoryList(); }
+  updateTaskCard();
+}
 
 function updateTaskCard(): void {
   const start = $<HTMLButtonElement>('task-start');
@@ -1239,14 +1318,34 @@ function updateTaskCard(): void {
   } else {
     $('task-title').textContent = model.title || '未命名曲目';
     $('task-meta').textContent =
-      `${selectedPart} 声部 · 共 ${Math.max(...measureStarts.keys(), 1)} 小节 · 单次 10–15 分钟`;
-    start.textContent = STEP_ACTION[loopStep];
+      `${selectedPart} 声部 · 共 ${Math.max(...measureStarts.keys(), 1)} 小节`;
+    start.textContent = STEP_ACTION[currentStep];
   }
+  $('step-label').textContent = STEP_NAMES[currentStep];
   document.querySelectorAll<HTMLElement>('#stepper .step').forEach((el) => {
     const s = Number(el.dataset.step);
-    el.classList.toggle('done', s < loopStep);
-    el.classList.toggle('current', s === loopStep);
+    el.classList.toggle('done', s < currentStep);
+    el.classList.toggle('current', s === currentStep);
   });
+}
+
+document.querySelectorAll<HTMLButtonElement>('#stepper .step').forEach((el) => {
+  el.addEventListener('click', () => showStep(Number(el.dataset.step)));
+});
+
+/** 一键开麦 + 播放（引导式主按钮：团员不用自己拼流程）。 */
+async function startTake(): Promise<void> {
+  if (!mic.running) await toggleMic();
+  await play();
+}
+
+/** 无引导复测：必须撤掉自己声部的引导音、且回原调。 */
+async function startRetest(): Promise<void> {
+  const guide = $<HTMLSelectElement>('guide-level');
+  guide.value = 'none';
+  guide.dispatchEvent(new Event('change')); // change 链里会顺带回原调 + 重设混音
+  showStep(1); // 复测也要看着谱子唱
+  await startTake();
 }
 
 $('task-start').addEventListener('click', () => {
@@ -1255,28 +1354,268 @@ $('task-start').addEventListener('click', () => {
       $('sample-btn').click();
       return;
     }
-    if (loopStep === 2) {
-      ($('review').hidden ? $('feedback') : $('review')).scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    if (loopStep === 3) {
-      $('prescriptions').scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    if (loopStep === 5) {
-      showView('history');
-      return;
-    }
-    if (loopStep === 4) {
-      const guide = $<HTMLSelectElement>('guide-level');
-      guide.value = 'none';
-      guide.dispatchEvent(new Event('change'));
-    }
-    if (!mic.running) await toggleMic(); // 引导式主按钮：一键开麦+播放
-    await play();
+    if (currentStep === 1) { await startTake(); return; }
+    if (currentStep === 4) { await startRetest(); return; }
+    showStep(currentStep === 5 ? 1 : currentStep + 1);
   })();
 });
-updateTaskCard();
+
+// ── 第 2 步：练习反馈（五维指标卡 + 钢琴卷帘）──────────────────────────────────
+function scoreColor(pct: number): string {
+  if (pct >= 85) return 'var(--green)';
+  if (pct >= 70) return 'var(--brass)';
+  if (pct >= 55) return 'var(--warning)';
+  return 'var(--vermilion)';
+}
+
+/** 分数圆环（照 base44 版 ScoreRing）。 */
+function scoreRing(pct: number, size = 100, sub = ''): HTMLElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const strokeW = 7;
+  const r = (size - strokeW * 2) / 2;
+  const circ = 2 * Math.PI * r;
+  const wrap = document.createElement('div');
+  wrap.className = 'ring';
+  wrap.style.width = `${size}px`;
+  wrap.style.height = `${size}px`;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  for (const kind of ['ring-track', 'ring-val'] as const) {
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', String(size / 2));
+    c.setAttribute('cy', String(size / 2));
+    c.setAttribute('r', String(r));
+    c.setAttribute('fill', 'none');
+    c.setAttribute('stroke-width', String(strokeW));
+    c.setAttribute('class', kind);
+    if (kind === 'ring-val') {
+      c.setAttribute('stroke-linecap', 'round');
+      c.setAttribute('stroke-dasharray', String(circ));
+      c.setAttribute('stroke-dashoffset', String(circ - (Math.min(100, Math.max(0, pct)) / 100) * circ));
+      c.style.stroke = scoreColor(pct);
+    }
+    svg.append(c);
+  }
+  const text = document.createElement('div');
+  text.className = 'ring-text';
+  const num = document.createElement('span');
+  num.className = 'ring-num';
+  num.textContent = pct.toFixed(0);
+  num.style.color = scoreColor(pct);
+  text.append(num);
+  if (sub) {
+    const s = document.createElement('span');
+    s.className = 'ring-sub';
+    s.textContent = sub;
+    text.append(s);
+  }
+  wrap.append(svg, text);
+  return wrap;
+}
+
+function metricCard(label: string, value: string, unit: string, sub: string, color?: string): HTMLElement {
+  const card = document.createElement('div');
+  card.className = 'metric-card';
+  const l = document.createElement('span');
+  l.className = 'mc-label';
+  l.textContent = label;
+  const v = document.createElement('span');
+  v.className = 'mc-value';
+  v.textContent = value;
+  if (color) v.style.color = color;
+  if (unit) {
+    const u = document.createElement('small');
+    u.textContent = unit;
+    v.append(u);
+  }
+  const s = document.createElement('span');
+  s.className = 'mc-sub';
+  s.textContent = sub;
+  card.append(l, v, s);
+  return card;
+}
+
+function renderFeedbackPane(): void {
+  const grid = $('metric-grid');
+  grid.innerHTML = '';
+  $('review-empty').hidden = lastTake !== null;
+  if (!lastTake) return;
+  const s = lastTake.summary;
+  // 画布必须在面板可见时才量得到宽度——每次进入本步重绘一次
+  renderReview($<HTMLCanvasElement>('review-canvas'), lastTake.frames, sungNotes());
+
+  const wide = document.createElement('div');
+  wide.className = 'metric-card wide';
+  wide.append(scoreRing(s.within50Pct, 104, '音准命中'));
+  const body = document.createElement('div');
+  body.className = 'mc-body';
+  const title = document.createElement('div');
+  title.className = 'mc-title';
+  title.textContent = `${GUIDE_CN[s.guideLevel]}档 · 命中 ${s.within50Pct.toFixed(0)}%`;
+  const desc = document.createElement('p');
+  desc.textContent = '判定口径：每帧音高与参考音相差 ≤50 音分算命中（连续 300ms 稳定才计入乐句），'
+    + '进入判定窗口 ±150ms。判分与处方全由本地规则给出，AI 只负责解释与鼓励。';
+  body.append(title, desc);
+  if (s.worstMeasure !== null) {
+    const chip = document.createElement('span');
+    chip.className = 'chip bad';
+    chip.textContent = `最薄弱：第 ${s.worstMeasure} 小节`;
+    body.append(chip);
+  }
+  if (s.missed > 0) {
+    const chip = document.createElement('span');
+    chip.className = 'chip warn';
+    chip.textContent = `漏进 ${s.missed} 处`;
+    body.append(chip);
+  }
+  if (s.deltaPct !== null) {
+    const chip = document.createElement('span');
+    chip.className = s.deltaPct >= 0 ? 'chip good' : 'chip bad';
+    chip.textContent = `较上次 ${s.deltaPct >= 0 ? '+' : ''}${s.deltaPct.toFixed(0)}%`;
+    body.append(chip);
+  }
+  if (s.transposed) {
+    const chip = document.createElement('span');
+    chip.className = 'chip warn';
+    chip.textContent = '移调过渡（不计入历史）';
+    body.append(chip);
+  }
+  wide.append(body);
+  grid.append(wide);
+
+  const entryPct = s.entriesTotal > 0 ? (s.entriesOk / s.entriesTotal) * 100 : null;
+  grid.append(
+    metricCard('音准', s.within50Pct.toFixed(0), '%', '≤50 音分', scoreColor(s.within50Pct)),
+    metricCard('宽容命中', s.within100Pct.toFixed(0), '%', '≤100 音分', scoreColor(s.within100Pct)),
+    entryPct === null
+      ? metricCard('进入', '—', '', '本次未检测到进入点')
+      : metricCard('进入', entryPct.toFixed(0), '%', `${s.entriesOk}/${s.entriesTotal} 准确`, scoreColor(entryPct)),
+    metricCard('漏进', String(s.missed), '', s.missed === 0 ? '没有漏唱' : '窗口内没唱出目标音',
+      s.missed === 0 ? 'var(--green)' : 'var(--vermilion)'),
+  );
+}
+
+// ── 第 4 步：无引导复测 ───────────────────────────────────────────────────────
+function checkRow(pass: boolean | null, label: string, value: string, limit: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'check-row';
+  const mark = document.createElement('span');
+  mark.className = pass === null ? 'ck' : pass ? 'ck pass' : 'ck fail';
+  mark.textContent = pass === null ? '·' : pass ? '✓' : '!';
+  const l = document.createElement('span');
+  l.className = 'ck-label';
+  l.textContent = label;
+  const v = document.createElement('span');
+  v.className = 'ck-value';
+  v.textContent = value;
+  const lim = document.createElement('span');
+  lim.className = 'ck-limit';
+  lim.textContent = limit;
+  row.append(mark, l, v, lim);
+  return row;
+}
+
+function renderRetestPane(): void {
+  const box = $('retest-panel');
+  box.innerHTML = '';
+  const s = lastTake?.summary ?? null;
+
+  const head = document.createElement('div');
+  head.className = 'retest-head';
+  head.append(scoreRing(s?.within50Pct ?? 0, 96,
+    s === null ? '暂无' : s.guideLevel === 'none' ? (s.passed ? '通过' : '未通过') : '待复测'));
+  const verdict = document.createElement('div');
+  verdict.className = 'retest-verdict';
+  const title = document.createElement('b');
+  const desc = document.createElement('p');
+  if (s === null) {
+    title.textContent = '还没有可复测的成绩';
+    desc.textContent = '先回到「跟练」唱一遍，系统会按判定结论开出专项练习；练完再来这里撤掉引导音验证。';
+  } else if (s.guideLevel === 'none') {
+    title.textContent = `无引导复测：${s.passed ? '✅ 通过' : '❌ 未通过'}`;
+    desc.textContent = s.passed
+      ? '撤掉引导音后仍然唱得住——这一声部可以独立了。'
+      : `无引导下命中 ${s.within50Pct.toFixed(0)}%，还没到 ${RETEST_PASS_PCT}% 的通过线。`
+        + '回「专项练习」把薄弱小节再刷一遍，然后再测。';
+  } else {
+    title.textContent = '尚未进行无引导复测';
+    desc.textContent = `上一遍是${GUIDE_CN[s.guideLevel]}档、命中 ${s.within50Pct.toFixed(0)}%。`
+      + '点下面的按钮会自动切到无引导档并回到原调，再唱一遍验证独立性。';
+  }
+  verdict.append(title, desc);
+  head.append(verdict);
+  box.append(head);
+
+  box.append(
+    checkRow(s !== null && s.passed, '音准命中率（≤50 音分）',
+      s ? `${s.within50Pct.toFixed(0)}%` : '—', `/ ${RETEST_PASS_PCT}%`),
+    checkRow(s !== null && s.guideLevel === 'none', '引导档',
+      s ? GUIDE_CN[s.guideLevel] : '—', '/ 无引导'),
+    checkRow(s !== null && !s.transposed, '调性', s === null ? '—' : s.transposed ? '移调中' : '原调', '/ 原调'),
+    checkRow(s !== null && s.missed === 0, '漏唱', s ? `${s.missed} 处` : '—', '/ 0 处'),
+  );
+
+  const btn = document.createElement('button');
+  btn.className = 'primary full-btn';
+  btn.textContent = '开始无引导复测 ↻';
+  btn.addEventListener('click', () => { void startRetest(); });
+  box.append(btn);
+}
+
+// ── 第 5 步：练习报告 ─────────────────────────────────────────────────────────
+function renderReportPane(): void {
+  const box = $('report-head');
+  box.innerHTML = '';
+  const s = lastTake?.summary ?? null;
+
+  const trophy = document.createElement('div');
+  trophy.className = 'report-trophy';
+  trophy.textContent = s === null ? '🎼' : s.passed ? '🏆' : '🎯';
+  const h2 = document.createElement('h2');
+  h2.textContent = '练习报告';
+  const lead = document.createElement('p');
+  lead.className = 'rp-lead';
+  box.append(trophy, h2, lead);
+
+  if (s === null) {
+    lead.textContent = '还没有练习数据——回到「跟练」完成一遍，这里会出现本次成绩与历史对比。';
+    return;
+  }
+  lead.textContent = `《${model?.title || '未命名'}》· ${selectedPart} 声部 · ${GUIDE_CN[s.guideLevel]}档`;
+
+  const score = document.createElement('div');
+  score.className = 'report-score';
+  const num = document.createElement('b');
+  num.textContent = s.within50Pct.toFixed(0);
+  num.style.color = scoreColor(s.within50Pct);
+  const unit = document.createElement('span');
+  unit.textContent = '音准命中 %';
+  score.append(num, unit);
+  box.append(score);
+
+  const delta = document.createElement('p');
+  delta.className = 'rp-delta';
+  if (s.deltaPct !== null) {
+    delta.append('较上次：');
+    const d = document.createElement('span');
+    d.className = s.deltaPct >= 0 ? 'up' : 'down';
+    d.textContent = `${s.deltaPct >= 0 ? '+' : ''}${s.deltaPct.toFixed(0)}%`;
+    delta.append(d, '　');
+  }
+  delta.append(`进入准确 ${s.entriesOk}/${s.entriesTotal}　漏唱 ${s.missed} 处`);
+  if (s.worstMeasure !== null) delta.append(`　最薄弱：第 ${s.worstMeasure} 小节`);
+  if (s.guideLevel === 'none') {
+    delta.append(document.createElement('br'));
+    const v = document.createElement('span');
+    v.className = s.passed ? 'up' : 'down';
+    v.textContent = s.passed ? '无引导复测已通过 ✅' : '无引导复测未通过 ❌';
+    delta.append(v);
+  }
+  box.append(delta);
+}
+
+showStep(1);
 
 // ── 延迟校准 ──────────────────────────────────────────────────────────────────
 function showCalibStatus(): void {
