@@ -20,6 +20,7 @@ import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
@@ -428,6 +429,62 @@ async function handleExplain(body) {
 }
 
 let busy = false;
+/** 当前/最近一个识别任务（单飞：同一时刻只有一个） */
+let job = null;
+
+/** 后台跑完整识别流程，结果/错误写回 job；busy 在这里释放。 */
+async function processOmrJob(theJob, engine, filename, body) {
+  const safeExt = extname(filename).toLowerCase() || '.png';
+  const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
+  try {
+    const inputPath = join(work, `input${safeExt}`);
+    await writeFile(inputPath, body);
+    const outDir = join(work, 'out');
+    await execFileP('mkdir', ['-p', outDir]);
+
+    try {
+      await runEngine(engine, inputPath, outDir);
+    } catch (err) {
+      const friendly = friendlyEngineError(err);
+      theJob.state = 'error';
+      theJob.errorStatus = friendly ? 422 : 500;
+      theJob.errorText = friendly ?? String(err?.message ?? err).slice(0, 300);
+      return;
+    }
+
+    // 扫整个工作目录：audiveris/oemer 出在 outDir，homr 出在输入旁边
+    const resultPath = await findResult(work);
+    if (!resultPath) {
+      theJob.state = 'error';
+      theJob.errorStatus = 422;
+      theJob.errorText = `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷五线谱`;
+      return;
+    }
+    // 统一返回未压缩 XML（下游的在线校正/导出都吃文本）
+    let payload;
+    let ext = extname(resultPath).toLowerCase();
+    let suspects = [];
+    try {
+      const xml = await readResultXml(resultPath);
+      suspects = suspectMeasures(xml);
+      payload = Buffer.from(xml, 'utf8');
+      ext = '.musicxml';
+    } catch {
+      payload = await readFile(resultPath); // 解包失败就原样回（罕见）
+    }
+    theJob.resultData = payload;
+    theJob.resultExt = ext;
+    theJob.suspects = suspects;
+    theJob.state = 'done';
+  } catch (err) {
+    theJob.state = 'error';
+    theJob.errorStatus = 500;
+    theJob.errorText = String(err?.message ?? err).slice(0, 300);
+  } finally {
+    busy = false;
+    void execFileP('rm', ['-rf', work]).catch(() => {}); // 别让 /tmp 越积越多
+  }
+}
 
 const server = createServer(async (req, res) => {
   try {
@@ -476,6 +533,8 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ engine: await detectEngine() }));
       return;
     }
+    // 提交识别任务：立即返回 jobId，前端轮询取结果。
+    // 之前是同步长请求，多页 PDF 超过 Cloudflare 免费版 ~100s 代理超时被掐（HTTP 524）。
     if (req.method === 'POST' && req.url === '/api/omr') {
       // ponytail: 单飞锁——2 核小机器同时跑两个引擎会挤爆；要真排队再换队列
       if (busy) {
@@ -483,8 +542,6 @@ const server = createServer(async (req, res) => {
         res.end(JSON.stringify({ error: '已有一份谱子在识别中，请稍候再试' }));
         return;
       }
-      busy = true;
-      res.once('close', () => { busy = false; }); // 响应完成或连接断开都释放
       const engine = await detectEngine();
       if (!engine) {
         res.writeHead(503, { 'content-type': 'application/json' });
@@ -495,57 +552,46 @@ const server = createServer(async (req, res) => {
         return;
       }
       const filename = decodeURIComponent(req.headers['x-filename'] ?? 'input.png');
-      const safeExt = extname(filename).toLowerCase() || '.png';
-      const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
-      try {
-        const inputPath = join(work, `input${safeExt}`);
-        await writeFile(inputPath, await readBody(req));
+      const body = await readBody(req); // 读完再应答，避免半截上传占着任务位
+      busy = true;
+      job = {
+        id: randomUUID(),
+        state: 'running',
+        startedAt: Date.now(),
+        engine,
+      };
+      void processOmrJob(job, engine, filename, body);
+      res.writeHead(202, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jobId: job.id }));
+      return;
+    }
 
-        const outDir = join(work, 'out');
-        await execFileP('mkdir', ['-p', outDir]);
-        try {
-          await runEngine(engine, inputPath, outDir);
-        } catch (err) {
-          const friendly = friendlyEngineError(err);
-          if (friendly) {
-            res.writeHead(422, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ error: friendly }));
-            return;
-          }
-          throw err;
-        }
-
-        // 扫整个工作目录：audiveris/oemer 出在 outDir，homr 出在输入旁边
-        const resultPath = await findResult(work);
-        if (!resultPath) {
-          res.writeHead(422, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷五线谱` }));
-          return;
-        }
-        // 统一返回未压缩 XML（下游的在线校正/导出/Flat 都吃文本，
-        // .mxl 只是省字节，徒增一层解包）
-        let payload;
-        let ext = extname(resultPath).toLowerCase();
-        let suspects = [];
-        try {
-          const xml = await readResultXml(resultPath);
-          suspects = suspectMeasures(xml);
-          payload = Buffer.from(xml, 'utf8');
-          ext = '.musicxml';
-        } catch {
-          payload = await readFile(resultPath); // 解包失败就原样回（罕见）
-        }
-        res.writeHead(200, {
-          'content-type': 'application/octet-stream',
-          'x-result-ext': ext,
-          'x-engine': engine,
-          'x-suspect-measures': suspects.join(','),
-        });
-        res.end(payload);
+    // 轮询任务：running 秒回，done 返回二进制结果——每次请求都远短于 CF 超时
+    if (req.method === 'GET' && req.url?.startsWith('/api/omr/job')) {
+      const id = new URL(req.url, 'http://x').searchParams.get('id');
+      if (!job || job.id !== id) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '任务不存在或已过期（服务可能重启过），请重新扫描' }));
         return;
-      } finally {
-        void execFileP('rm', ['-rf', work]).catch(() => {}); // 别让 /tmp 越积越多
       }
+      if (job.state === 'running') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ state: 'running', elapsedS: Math.round((Date.now() - job.startedAt) / 1000) }));
+        return;
+      }
+      if (job.state === 'error') {
+        res.writeHead(job.errorStatus ?? 500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ state: 'error', error: job.errorText }));
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'x-result-ext': job.resultExt,
+        'x-engine': job.engine,
+        'x-suspect-measures': job.suspects.join(','),
+      });
+      res.end(job.resultData);
+      return;
     }
     if (DIST_DIR && req.method === 'GET' && !req.url?.startsWith('/api')) {
       await serveStatic(req, res);

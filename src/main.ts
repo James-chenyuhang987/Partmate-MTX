@@ -41,6 +41,7 @@ import { measureScores } from './practice/measure-scores';
 import { renderHeatmap } from './conductor/heatmap-view';
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
+import { estimateSeconds, pdfPageCount, type ScanSample } from './scan/estimate';
 import { PitchCorrector } from './edit/pitch-corrector';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
@@ -949,36 +950,40 @@ $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
   });
 });
 
-/** 各引擎的初始预估（秒）——只在没有历史数据时使用 */
+/** 各引擎每单位（1 张图 / 1 页 PDF）的初始预估（秒）——只在没有历史样本时使用 */
 const ENGINE_ESTIMATE_S: Record<string, number> = { audiveris: 20, homr: 180, oemer: 240, mock: 5 };
 
-/** 预估自学习：记最近 5 次实际耗时，取中位数（首次用查表值） */
-function loadEstimate(engine: string): number {
+function loadScanSamples(engine: string): ScanSample[] {
   try {
-    const list = JSON.parse(localStorage.getItem(`partmate.omr-times.${engine}`) ?? '[]') as number[];
-    if (list.length > 0) {
-      const sorted = [...list].sort((a, b) => a - b);
-      return Math.max(3, Math.round(sorted[Math.floor(sorted.length / 2)]));
-    }
-  } catch { /* 掉回查表 */ }
-  return ENGINE_ESTIMATE_S[engine] ?? 60;
+    const parsed = JSON.parse(localStorage.getItem(`partmate.omr-times2.${engine}`) ?? '[]') as unknown;
+    return Array.isArray(parsed) ? (parsed as ScanSample[]) : [];
+  } catch {
+    return [];
+  }
 }
 
-function recordScanDuration(engine: string, sec: number): void {
+function recordScanSample(engine: string, sample: ScanSample): void {
   try {
-    const key = `partmate.omr-times.${engine}`;
-    const list = (JSON.parse(localStorage.getItem(key) ?? '[]') as number[]).concat(sec).slice(-5);
-    localStorage.setItem(key, JSON.stringify(list));
+    const key = `partmate.omr-times2.${engine}`;
+    localStorage.setItem(key, JSON.stringify([...loadScanSamples(engine), sample].slice(-12)));
   } catch { /* 存不上就算了 */ }
 }
 
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
 async function scanImport(file: File): Promise<void> {
-  // 进度条 + 计时：OMR 无真实进度回报，按（自学习的）预估时长填到 95%，完成跳满
-  let estimateS = 60;
+  // 按文件规模预估：PDF 数页数，图片恒为 1 单位（识别前都归一到 2600px）
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const units = isPdf ? pdfPageCount(new Uint8Array(await file.arrayBuffer())) : 1;
+
+  let engine = '';
   try {
     const st = (await (await fetch('/api/omr/status')).json()) as { engine?: string };
-    estimateS = loadEstimate(st.engine ?? '');
-  } catch { /* 用默认估计 */ }
+    engine = st.engine ?? '';
+  } catch { /* 引擎未知就用默认表 */ }
+  const estimateS = estimateSeconds(loadScanSamples(engine), units, ENGINE_ESTIMATE_S[engine] ?? 60);
+  const unitsText = units > 1 ? `（${units} 页）` : '';
 
   const bar = $('scan-bar');
   $('scan-progress').hidden = false;
@@ -987,22 +992,40 @@ async function scanImport(file: File): Promise<void> {
   const timer = setInterval(() => {
     const sec = (performance.now() - startedAt) / 1000;
     bar.style.width = `${Math.min(95, (sec / estimateS) * 100).toFixed(1)}%`;
-    $('scan-time').textContent = `${Math.round(sec)}s / 预计约 ${estimateS}s`;
+    $('scan-time').textContent = `${Math.round(sec)}s / 预计约 ${estimateS}s${unitsText}`;
   }, 250);
   $('status').textContent = `OMR 识别中（${file.name}）…`;
   try {
-    const resp = await fetch('/api/omr', {
+    // 提交任务（立即返回）+ 轮询取结果：每个请求都是秒级，
+    // 多页 PDF 不会再撞 Cloudflare 的 ~100s 代理超时（HTTP 524）
+    const submit = await fetch('/api/omr', {
       method: 'POST',
       body: file,
       headers: { 'x-filename': encodeURIComponent(file.name) },
     });
-    if (!resp.ok) {
-      const detail = (await resp.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(detail?.error ?? `HTTP ${resp.status}（OMR 服务没起？先 npm run omr）`);
+    if (!submit.ok) {
+      const detail = (await submit.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(detail?.error ?? `HTTP ${submit.status}（OMR 服务没起？先 npm run omr）`);
     }
+    const { jobId } = (await submit.json()) as { jobId: string };
+
+    let resp: Response;
+    for (;;) {
+      await sleep(2000);
+      resp = await fetch(`/api/omr/job?id=${jobId}`);
+      const type = resp.headers.get('content-type') ?? '';
+      if (type.includes('json')) {
+        const j = (await resp.json()) as { state?: string; error?: string };
+        if (j.state === 'running') continue;
+        throw new Error(j.error ?? `识别失败（HTTP ${resp.status}）`);
+      }
+      if (!resp.ok) throw new Error(`识别失败（HTTP ${resp.status}）`);
+      break; // 二进制结果到手
+    }
+
     const ext = resp.headers.get('x-result-ext') ?? '.musicxml';
-    const engine = resp.headers.get('x-engine') ?? '';
-    recordScanDuration(engine, (performance.now() - startedAt) / 1000); // 喂给下次的预估
+    const usedEngine = resp.headers.get('x-engine') ?? engine;
+    recordScanSample(usedEngine, { units, sec: (performance.now() - startedAt) / 1000 });
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
     await loadScore(new File([blob], name), true);
@@ -1011,7 +1034,7 @@ async function scanImport(file: File): Promise<void> {
     $('omr-suspects').textContent = suspects
       ? ` 系统检测到第 ${suspects.split(',').join('、')} 小节时值异常，校对时重点检查。`
       : '';
-    $('status').textContent = `OMR（${engine}）识别完成——请校对后再用于检测`;
+    $('status').textContent = `OMR（${usedEngine}）识别完成——请校对后再用于检测`;
   } catch (err) {
     $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
   } finally {
