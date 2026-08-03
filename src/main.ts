@@ -89,9 +89,15 @@ let takeGuideLevel: GuideLevel = 'full'; // 本次跟唱的引导档（判无引
 
 setSessionRecordingEnabled(true);
 
-// ── 小节 ↔ beat（从解析出的音符推小节起点，不假设拍号）─────────────────────────
+// ── 小节 ↔ beat ──────────────────────────────────────────────────────────────
 function buildMeasureMap(m: ScoreModel): void {
   measureStarts = new Map();
+  if (m.measureStartBeats && m.measureStartBeats.length > 0) {
+    // 首选：SourceMeasure 真实起拍（全休止小节、OMR 超拍/欠拍小节都覆盖）
+    for (const { measure, beat } of m.measureStartBeats) measureStarts.set(measure, beat);
+    return;
+  }
+  // 兜底：从音符推（全休止小节会缺条目）
   for (const n of m.notes) {
     const cur = measureStarts.get(n.measure);
     if (cur === undefined || n.beat_start < cur) measureStarts.set(n.measure, n.beat_start);
@@ -418,6 +424,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   w.__model = () => model;
   w.__demoTrack = () => demoTrack;
   w.__loadOmr = (url: string) => loadScore(url, true); // 模拟 OMR 导入路径
+  w.__cursor = () => cursor;
 
   buildMeasureMap(model);
   clearLoop();
@@ -636,9 +643,15 @@ function tick(): void {
     stop();
     return;
   }
-  cursor.seekToBeat(beat);
-  updateLyricLine(beat);
-  if (mic.running) liveGraph?.tick(playbackSec()); // 只听不唱时不滚动
+  // 单帧渲染异常绝不允许杀死 rAF 链（否则光标/歌词/图全体冻结、
+  // 曲终自动停也失效——OMR 畸形谱曾以此形态"卡死"播放）
+  try {
+    cursor.seekToBeat(beat);
+    updateLyricLine(beat);
+    if (mic.running) liveGraph?.tick(playbackSec()); // 只听不唱时不滚动
+  } catch (err) {
+    console.warn('[tick] 单帧异常（已跳过继续播放）:', err);
+  }
   rafId = requestAnimationFrame(tick);
 }
 

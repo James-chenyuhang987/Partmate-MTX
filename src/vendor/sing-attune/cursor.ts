@@ -42,15 +42,10 @@ export class ScoreCursor {
   private startBeat = 0;
   /** Last requested beat; used to detect backward seeks. */
   private _lastRequestedBeat = 0;
-  /** Sorted unique note onsets in beat units. */
-  private readonly noteStarts: number[];
-  /** Index of the next note onset that should trigger cursor.next(). */
-  private _nextNoteStartIndex = 1;
 
   constructor(osmd: OpenSheetMusicDisplay, model: ScoreModel) {
     this.osmd = osmd;
     this.model = model;
-    this.noteStarts = Array.from(new Set(model.notes.map((note) => note.beat_start))).sort((a, b) => a - b);
   }
 
   /** Begin advancing the cursor from `fromBeat` using the internal wall clock. */
@@ -63,7 +58,6 @@ export class ScoreCursor {
     if (fromBeat === 0 || fromBeat < this._lastRequestedBeat) {
       this.osmd.cursor.reset();
       this._lastRequestedBeat = 0;
-      this._nextNoteStartIndex = 1;
     }
     this.osmd.cursor.show();
     this._tick();
@@ -80,7 +74,6 @@ export class ScoreCursor {
   stop(): void {
     this.pause();
     this._lastRequestedBeat = 0;
-    this._nextNoteStartIndex = 1;
     this.startBeat = 0;
     this.osmd.cursor.reset();
     this.osmd.cursor.hide();
@@ -101,7 +94,6 @@ export class ScoreCursor {
     if (beat < this._lastRequestedBeat) {
       this.osmd.cursor.reset();
       this._lastRequestedBeat = 0;
-      this._nextNoteStartIndex = 1;
     }
     this._advanceTo(beat);
     this._lastRequestedBeat = beat;
@@ -128,20 +120,24 @@ export class ScoreCursor {
 
   /**
    * Advance OSMD cursor forward to targetBeat without resetting.
-   * Only calls cursor.next() for the increment since the last frame — O(1)
-   * amortised over the whole piece.
+   *
+   * Modification vs upstream: drive by the ITERATOR'S OWN timestamp instead of
+   * counting note onsets. The upstream count-driven loop assumed one next()
+   * per note onset, but the iterator also steps over rests and skips beats in
+   * malformed (OMR over/underfull) measures — on real scanned scores the two
+   * sequences diverge and the cursor freezes mid-piece. Advancing until the
+   * iterator itself reaches the first position >= targetBeat is self-
+   * consistent by construction (worst case: one entry ahead visually).
    *
    * RealValue * 4: whole notes → quarter-note beats (unit conversion, not
    * a 4/4 assumption — see file-level note).
    */
   private _advanceTo(targetBeat: number): void {
-    while (
-      !this.osmd.cursor.Iterator.EndReached
-      && this._nextNoteStartIndex < this.noteStarts.length
-      && this.noteStarts[this._nextNoteStartIndex] <= targetBeat
-    ) {
+    let guard = 0; // 防御：任何意外都不允许死循环
+    while (!this.osmd.cursor.Iterator.EndReached && guard++ < 20000) {
+      const ts = this.osmd.cursor.Iterator.currentTimeStamp?.RealValue;
+      if (Number.isFinite(ts) && ts * 4 >= targetBeat) break;
       this.osmd.cursor.next();
-      this._nextNoteStartIndex += 1;
     }
     this._scrollToCursor();
   }

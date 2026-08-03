@@ -67,7 +67,6 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
         const absWhole: number =
           container?.getAbsoluteTimestamp?.()?.RealValue ??
           (measure?.AbsoluteTimestamp?.RealValue ?? 0) + (entry?.Timestamp?.RealValue ?? 0);
-
         for (const note of entry?.Notes ?? []) {
           if (!note?.Pitch || note.isRest?.()) continue;
 
@@ -116,6 +115,20 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
   const total_beats = notes.reduce((max, n) => Math.max(max, n.beat_start + n.duration), 0);
   const title = typeof sheet.TitleString === 'string' ? sheet.TitleString : '';
 
+  // 小节真实起拍：直接取 SourceMeasure 的绝对时间戳——OMR 畸形小节
+  // （超拍/欠拍）会让"小节号推算"失效，而全休止小节在 notes 里根本没条目
+  const measureStartBeats: Array<{ measure: number; beat: number }> = [];
+  for (const m of sheet.SourceMeasures ?? []) {
+    const beat = m?.AbsoluteTimestamp?.RealValue;
+    const measure = m?.MeasureNumber;
+    if (Number.isFinite(beat) && Number.isFinite(measure)) {
+      measureStartBeats.push({ measure, beat: beat * 4 });
+    }
+  }
+
   // ponytail: time_signatures unused by playback/detection; fill when a feature needs it
-  return { title, parts, notes, tempo_marks, time_signatures: [], total_beats };
+  return {
+    title, parts, notes, tempo_marks, time_signatures: [], total_beats,
+    measureStartBeats,
+  };
 }

@@ -29,4 +29,6 @@ export interface ScoreModel {
   tempo_marks: TempoMark[];
   time_signatures: TimeSignature[];
   total_beats: number;
+  /** 各小节真实起拍（OMR 畸形小节会让"小节号×4"假设失效）。本项目新增。 */
+  measureStartBeats?: Array<{ measure: number; beat: number }>;
 }
