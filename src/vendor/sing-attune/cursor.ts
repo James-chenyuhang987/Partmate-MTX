@@ -42,6 +42,8 @@ export class ScoreCursor {
   private startBeat = 0;
   /** Last requested beat; used to detect backward seeks. */
   private _lastRequestedBeat = 0;
+  /** 下一个光标位置的起拍（beat）；null = 还没探过。探一次可用很多帧。 */
+  private _nextBeat: number | null = null;
 
   constructor(osmd: OpenSheetMusicDisplay, model: ScoreModel) {
     this.osmd = osmd;
@@ -57,6 +59,7 @@ export class ScoreCursor {
 
     if (fromBeat === 0 || fromBeat < this._lastRequestedBeat) {
       this.osmd.cursor.reset();
+      this._nextBeat = null; // 光标回位后前探结果失效
       this._lastRequestedBeat = 0;
     }
     this.osmd.cursor.show();
@@ -76,6 +79,7 @@ export class ScoreCursor {
     this._lastRequestedBeat = 0;
     this.startBeat = 0;
     this.osmd.cursor.reset();
+    this._nextBeat = null; // 光标回位后前探结果失效
     this.osmd.cursor.hide();
   }
 
@@ -93,6 +97,7 @@ export class ScoreCursor {
   seekToBeat(beat: number): void {
     if (beat < this._lastRequestedBeat) {
       this.osmd.cursor.reset();
+      this._nextBeat = null; // 光标回位后前探结果失效
       this._lastRequestedBeat = 0;
     }
     this._advanceTo(beat);
@@ -118,26 +123,39 @@ export class ScoreCursor {
     }
   }
 
+  /** 用迭代器副本前探一步（clone 不动真光标），拿到下一个位置的起拍。 */
+  private _peekNextBeat(): number {
+    const it = this.osmd.cursor.Iterator;
+    if (it.EndReached) return Infinity;
+    const probe = it.clone();
+    probe.moveToNext();
+    const ts = probe.currentTimeStamp?.RealValue;
+    return probe.EndReached || !Number.isFinite(ts) ? Infinity : ts * 4;
+  }
+
   /**
    * Advance OSMD cursor forward to targetBeat without resetting.
    *
-   * Modification vs upstream: drive by the ITERATOR'S OWN timestamp instead of
-   * counting note onsets. The upstream count-driven loop assumed one next()
+   * Modification vs upstream: drive by the ITERATOR'S OWN timestamps instead
+   * of counting note onsets. The upstream count-driven loop assumed one next()
    * per note onset, but the iterator also steps over rests and skips beats in
    * malformed (OMR over/underfull) measures — on real scanned scores the two
-   * sequences diverge and the cursor freezes mid-piece. Advancing until the
-   * iterator itself reaches the first position >= targetBeat is self-
-   * consistent by construction (worst case: one entry ahead visually).
+   * sequences diverge and the cursor freezes mid-piece.
+   *
+   * 停在"最后一个起拍 ≤ 目标拍"的位置，也就是正在唱的那一个：条件写在
+   * *下一个* 位置上（探一步），否则只要越过当前音符起点一丁点，光标就整体
+   * 前移一格，听起来像"一播放就跳到下一拍"。
    *
    * RealValue * 4: whole notes → quarter-note beats (unit conversion, not
    * a 4/4 assumption — see file-level note).
    */
   private _advanceTo(targetBeat: number): void {
     let guard = 0; // 防御：任何意外都不允许死循环
-    while (!this.osmd.cursor.Iterator.EndReached && guard++ < 20000) {
-      const ts = this.osmd.cursor.Iterator.currentTimeStamp?.RealValue;
-      if (Number.isFinite(ts) && ts * 4 >= targetBeat) break;
+    while (guard++ < 20000) {
+      if (this._nextBeat === null) this._nextBeat = this._peekNextBeat();
+      if (this._nextBeat > targetBeat) break;
       this.osmd.cursor.next();
+      this._nextBeat = null;
     }
     this._scrollToCursor();
   }
