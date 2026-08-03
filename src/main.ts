@@ -1034,7 +1034,10 @@ async function scanImport(file: File): Promise<void> {
     $('omr-suspects').textContent = suspects
       ? ` 系统检测到第 ${suspects.split(',').join('、')} 小节时值异常，校对时重点检查。`
       : '';
-    $('status').textContent = `OMR（${usedEngine}）识别完成——请校对后再用于检测`;
+    const mergedCount = Number(resp.headers.get('x-merged-count') ?? 1);
+    $('status').textContent = `OMR（${usedEngine}）识别完成`
+      + (mergedCount > 1 ? `——引擎把谱子切成了 ${mergedCount} 段，已自动按序合并` : '')
+      + '——请校对后再用于检测';
   } catch (err) {
     $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
   } finally {

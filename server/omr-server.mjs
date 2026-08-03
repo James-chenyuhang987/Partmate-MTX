@@ -22,6 +22,7 @@ import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
+import { mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
 try { process.loadEnvFile(); } catch { /* 无 .env */ }
@@ -133,12 +134,16 @@ async function detectEngine() {
   return null;
 }
 
-/** 递归找输出目录里的 MusicXML（audiveris 出 .mxl，oemer 出 .musicxml）。 */
-async function findResult(dir) {
+/**
+ * 递归找输出目录里的全部 MusicXML，按自然序返回（audiveris 把长谱切成
+ * mvt1/mvt2/… 多个文件——只取第一个会丢掉后面的小节）。
+ */
+async function findResults(dir) {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true });
-  const hit = entries.find((e) => e.isFile() && /\.(mxl|musicxml|xml)$/i.test(e.name));
-  if (!hit) return null;
-  return join(hit.parentPath ?? hit.path, hit.name);
+  const paths = entries
+    .filter((e) => e.isFile() && /\.(mxl|musicxml|xml)$/i.test(e.name))
+    .map((e) => join(e.parentPath ?? e.path, e.name));
+  return naturalSort(paths);
 }
 
 /**
@@ -453,28 +458,37 @@ async function processOmrJob(theJob, engine, filename, body) {
     }
 
     // 扫整个工作目录：audiveris/oemer 出在 outDir，homr 出在输入旁边
-    const resultPath = await findResult(work);
-    if (!resultPath) {
+    const resultPaths = await findResults(work);
+    if (resultPaths.length === 0) {
       theJob.state = 'error';
       theJob.errorStatus = 422;
       theJob.errorText = `引擎（${engine}）没有产出 MusicXML——图片可能不够清晰，或不是印刷五线谱`;
       return;
     }
-    // 统一返回未压缩 XML（下游的在线校正/导出都吃文本）
+    // 统一返回未压缩 XML（下游的在线校正/导出都吃文本）；
+    // 多个输出（Audiveris 切乐章）按序合并成一首
     let payload;
-    let ext = extname(resultPath).toLowerCase();
+    let ext = extname(resultPaths[0]).toLowerCase();
     let suspects = [];
+    let mergedCount = 1;
     try {
-      const xml = await readResultXml(resultPath);
+      const texts = [];
+      for (const p of resultPaths) texts.push(await readResultXml(p));
+      const { xml, merged } = mergeMusicXml(texts);
+      mergedCount = merged;
+      if (merged < resultPaths.length) {
+        console.warn(`[omr] 输出 ${resultPaths.length} 段，仅合并前 ${merged} 段（声部数不一致）`);
+      }
       suspects = suspectMeasures(xml);
       payload = Buffer.from(xml, 'utf8');
       ext = '.musicxml';
     } catch {
-      payload = await readFile(resultPath); // 解包失败就原样回（罕见）
+      payload = await readFile(resultPaths[0]); // 解包/合并失败就原样回第一段（罕见）
     }
     theJob.resultData = payload;
     theJob.resultExt = ext;
     theJob.suspects = suspects;
+    theJob.mergedCount = mergedCount;
     theJob.state = 'done';
   } catch (err) {
     theJob.state = 'error';
@@ -589,6 +603,7 @@ const server = createServer(async (req, res) => {
         'x-result-ext': job.resultExt,
         'x-engine': job.engine,
         'x-suspect-measures': job.suspects.join(','),
+        'x-merged-count': String(job.mergedCount ?? 1),
       });
       res.end(job.resultData);
       return;
