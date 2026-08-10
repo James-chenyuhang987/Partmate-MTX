@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
+import { fixZeroDurationRests, mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
 
 /** parts: [{id, name, clef?}]；octave 按声部序号区分，用于查"串声部" */
 function movement(parts, measuresPerPart, { time } = {}) {
@@ -101,5 +101,29 @@ describe('mergeMusicXml', () => {
   it('single input passes through untouched', () => {
     const m = movement([VOICE], 5);
     expect(mergeMusicXml([m])).toEqual({ xml: m, merged: 1, padded: 0 });
+  });
+});
+
+describe('fixZeroDurationRests', () => {
+  const doc = (measures) =>
+    `<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1">${measures}</part></score-partwise>`;
+
+  it('零时值整小节休止改写为满小节时值（跟踪 divisions 与拍号）', () => {
+    const xml = doc(
+      '<measure number="1"><attributes><divisions>8</divisions>'
+      + '<time><beats>3</beats><beat-type>4</beat-type></time></attributes>'
+      + '<note><pitch/><duration>24</duration></note></measure>'
+      + '<measure number="2"><note><rest measure="yes"></rest><duration>0</duration><voice>1</voice></note></measure>',
+    );
+    const out = fixZeroDurationRests(xml);
+    expect(out).not.toContain('<duration>0</duration>');
+    expect(out).toContain('<duration>24</duration>'); // 8 divisions × 3 拍（3/4）
+  });
+
+  it('多声部各自跟踪 divisions；正常小节原样', () => {
+    const xml = `<score-partwise><part id="P1"><measure number="1"><attributes><divisions>2</divisions></attributes><note><rest measure="yes"/><duration>0</duration></note></measure></part><part id="P2"><measure number="1"><attributes><divisions>4</divisions></attributes><note><pitch/><duration>16</duration></note></measure></part></score-partwise>`;
+    const out = fixZeroDurationRests(xml);
+    expect(out).toContain('<duration>8</duration>'); // P1: 2×4（默认 4/4）
+    expect(out).toContain('<duration>16</duration>'); // P2 没动
   });
 });

@@ -14,6 +14,30 @@
  * 人工校对，宁可多垫休止，不可错拼声部或丢小节。
  */
 
+/**
+ * Audiveris 在较空的页上会输出 <duration>0</duration> 的整小节休止——
+ * OSMD 解析零时值直接从 VexFlow 抛 "duration is not valid: u"，整谱加载失败。
+ * 逐声部跟踪 divisions/拍号，把零时值改写成满小节时值。
+ */
+export function fixZeroDurationRests(xml) {
+  return xml.replace(/<part\s+[^>]*>[\s\S]*?<\/part>/g, (part) => {
+    let div = 1;
+    let beats = 4;
+    let beatType = 4;
+    return part.replace(/<measure[^>]*>[\s\S]*?<\/measure>/g, (measure) => {
+      const d = measure.match(/<divisions>(\d+)<\/divisions>/);
+      if (d) div = Number(d[1]);
+      const b = measure.match(/<beats>(\d+)<\/beats>/);
+      if (b) beats = Number(b[1]);
+      const bt = measure.match(/<beat-type>(\d+)<\/beat-type>/);
+      if (bt) beatType = Number(bt[1]);
+      if (!measure.includes('<duration>0</duration>')) return measure;
+      const full = Math.max(1, Math.round((div * beats * 4) / beatType));
+      return measure.replace(/(<note>[\s\S]*?<rest[^>]*>[\s\S]*?)<duration>0<\/duration>/g, `$1<duration>${full}</duration>`);
+    });
+  });
+}
+
 /** mvt2 排在 mvt10 前面的自然序 */
 export function naturalSort(paths) {
   return [...paths].sort((a, b) =>

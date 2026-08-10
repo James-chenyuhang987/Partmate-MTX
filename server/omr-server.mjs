@@ -22,7 +22,7 @@ import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
-import { mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
+import { fixZeroDurationRests, mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
 try { process.loadEnvFile(); } catch { /* 无 .env */ }
@@ -587,7 +587,8 @@ async function processOmrJob(theJob, engine, filename, body) {
     try {
       const texts = [];
       for (const p of resultPaths) texts.push(await readResultXml(p));
-      const { xml, merged, padded } = mergeMusicXml(texts);
+      const { xml: mergedXml, merged, padded } = mergeMusicXml(texts);
+      const xml = fixZeroDurationRests(mergedXml); // 零时值整小节休止会炸掉 OSMD
       mergedCount = merged;
       if (merged > 1) {
         console.warn(`[omr] 合并 ${merged}/${resultPaths.length} 段`
@@ -604,12 +605,7 @@ async function processOmrJob(theJob, engine, filename, body) {
     theJob.suspects = suspects;
     theJob.mergedCount = mergedCount;
     theJob.state = 'done';
-    // 最近一次识别产物留档（data 卷，重建容器不丢）：前端渲染崩溃时
-    // 没有它就无法事后拿到出事的 XML（任务表在内存里，临时目录已清）
-    try {
-      await execFileP('mkdir', ['-p', DATA_DIR]);
-      await writeFile(join(DATA_DIR, `last-scan${ext}`), payload);
-    } catch { /* 留档失败不影响任务 */ }
+    // 用户要求：识别产物不留档，上传与结果都随任务清理（finally 里 rm 工作目录）
   } catch (err) {
     if (theJob.state !== 'error') {
       theJob.state = 'error';
