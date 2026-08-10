@@ -9,13 +9,18 @@ function part(id, name, {
   step = 'C',
   chorded = false,
   divisions = 4,
+  instrumentName = '',
 }) {
-  return { id, name, pitched, activeMeasures, measures, staves, step, chorded, divisions };
+  return { id, name, pitched, activeMeasures, measures, staves, step, chorded, divisions, instrumentName };
 }
 
 function score(parts) {
   const list = parts.map((p) => (
-    `<score-part id="${p.id}"><part-name>${p.name}</part-name></score-part>`
+    `<score-part id="${p.id}"><part-name>${p.name}</part-name>`
+      + (p.instrumentName
+        ? `<score-instrument id="${p.id}-I1"><instrument-name>${p.instrumentName}</instrument-name></score-instrument>`
+        : '')
+      + '</score-part>'
   )).join('');
   const bodies = parts.map((p) => {
     let remaining = p.pitched;
@@ -211,15 +216,23 @@ describe('vocal-part normalization protocol', () => {
     const xml = score([
       part('P1', 'Soprano', { pitched: 12, activeMeasures: 12, measures: 12, step: 'C' }),
       part('P2', 'Alto', { pitched: 12, activeMeasures: 12, measures: 12, step: 'D' }),
-      part('P3', 'Violin', { pitched: 12, activeMeasures: 12, measures: 12, step: 'E' }),
-      part('P4', 'Bass Guitar', { pitched: 12, activeMeasures: 12, measures: 12, step: 'F' }),
+      part('P3', 'Electric Bass', { pitched: 12, activeMeasures: 12, measures: 12, step: 'E' }),
+      part('P4', 'Banjo', { pitched: 12, activeMeasures: 12, measures: 12, step: 'F' }),
+      part('P5', 'Bagpipe', { pitched: 12, activeMeasures: 12, measures: 12, step: 'G' }),
+      part('P6', 'Part 6', {
+        pitched: 12,
+        activeMeasures: 12,
+        measures: 12,
+        step: 'A',
+        instrumentName: 'Custom Monophonic Instrument',
+      }),
     ]);
 
     const result = normalizeVocalParts(xml, 2);
 
     expect(result.vocalPartsBefore).toBe(2);
     expect(result.changed).toBe(false);
-    expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3', 'P4']);
+    expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6']);
   });
 
   it('treats an explicitly named Voice as vocal even when divisi creates many chord tags', () => {
