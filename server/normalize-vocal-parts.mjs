@@ -1,5 +1,6 @@
 const ACCOMPANIMENT_NAME = /\b(piano|keyboard|organ|accomp(?:animent)?|instrumental)\b|钢琴|伴奏|键盘|风琴/i;
 const VOCAL_NAME = /\b(voice|vocal|soprano|alto|tenor|bass|choir|chorus)\b|人声|声部|女高|女低|男高|男低|合唱/i;
+const INSTRUMENT_NAME = /\b(violin|viola|cello|violoncello|contrabass|double bass|flute|piccolo|oboe|clarinet|bassoon|sax(?:ophone)?|trumpet|cornet|trombone|horn|tuba|guitar|ukulele|mandolin|harp|strings?|orchestra|drums?|percussion|timpani|marimba|xylophone|vibraphone|synth(?:esizer)?|accordion|harmonica|recorder)\b|小提琴|中提琴|大提琴|低音提琴|长笛|短笛|双簧管|单簧管|巴松|萨克斯|小号|长号|圆号|大号|吉他|尤克里里|曼陀林|竖琴|弦乐|管弦乐|鼓|打击乐|定音鼓|木琴|手风琴|口琴|竖笛/i;
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -8,8 +9,10 @@ function escapeRegExp(value) {
 function extractScorePartNames(xml) {
   const names = new Map();
   for (const match of xml.matchAll(/<score-part\s+[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/score-part>/g)) {
-    const text = match[2].match(/<part-name[^>]*>([\s\S]*?)<\/part-name>/)?.[1] ?? '';
-    names.set(match[1], text.replace(/<[^>]+>/g, '').trim());
+    const labels = [...match[2].matchAll(/<(?:part-name|part-abbreviation|instrument-name|midi-name)[^>]*>([\s\S]*?)<\/(?:part-name|part-abbreviation|instrument-name|midi-name)>/g)]
+      .map((label) => label[1].replace(/<[^>]+>/g, '').trim())
+      .filter(Boolean);
+    names.set(match[1], labels.join(' '));
   }
   return names;
 }
@@ -28,9 +31,11 @@ function profilePart(part, name) {
   const chordNotes = pitchedNotes.filter((note) => /<chord\s*\/?\s*>/.test(note[0])).length;
   const staves = Math.max(1, ...[...part.inner.matchAll(/<staves>(\d+)<\/staves>/g)].map((match) => Number(match[1])));
   const chordRatio = pitchedNotes.length === 0 ? 0 : chordNotes / pitchedNotes.length;
-  const vocalName = VOCAL_NAME.test(name);
+  const instrumentName = INSTRUMENT_NAME.test(name);
+  const vocalName = !instrumentName && VOCAL_NAME.test(name);
   const accompaniment = staves > 1
     || ACCOMPANIMENT_NAME.test(name)
+    || instrumentName
     || (!vocalName && pitchedNotes.length >= 8 && chordRatio > 0.22);
   return {
     ...part,
@@ -134,6 +139,10 @@ function remapSequence(sequence, voiceMap) {
     let rewritten = note.replace(/<staff>\d+<\/staff>/g, '<staff>1</staff>');
     const voice = rewritten.match(/<voice>([^<]+)<\/voice>/)?.[1];
     if (voice) return rewritten.replace(/<voice>[^<]+<\/voice>/, `<voice>${voiceMap.get(voice) ?? fallback}</voice>`);
+    const orderedFollower = rewritten.search(/<(?:type|dot|accidental|time-modification|stem|notehead|notehead-text|staff|beam|notations|lyric|play|listen)(?:\s|>)/);
+    if (orderedFollower >= 0) {
+      return `${rewritten.slice(0, orderedFollower)}<voice>${fallback}</voice>${rewritten.slice(orderedFollower)}`;
+    }
     return rewritten.replace(/<\/note>$/, `<voice>${fallback}</voice></note>`);
   });
 }
@@ -214,8 +223,8 @@ export function normalizeVocalParts(xml, expectedVocalParts) {
   const anchorIds = new Set(anchors.map((part) => part.id));
   const weakestPitched = Math.min(...anchors.map((part) => part.pitched));
   const weakestActive = Math.min(...anchors.map((part) => part.activeMeasures));
-  const pitchedLimit = Math.max(8, Math.floor(weakestPitched * 0.12));
-  const activeLimit = Math.max(4, Math.floor(weakestActive * 0.12));
+  const pitchedLimit = Math.floor(weakestPitched * 0.12);
+  const activeLimit = Math.floor(weakestActive * 0.12);
   const removable = vocal.filter((part) => (
     !anchorIds.has(part.id)
     && part.pitched <= pitchedLimit

@@ -81,6 +81,19 @@ describe('normalizeVocalParts residue selection', () => {
     expect(result.removedPartIds).toEqual([]);
     expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3']);
   });
+
+  it('merges rather than deletes a meaningful voice in a short score', () => {
+    const xml = score([
+      part('P1', 'Voice', { pitched: 9, activeMeasures: 5, measures: 5, step: 'C' }),
+      part('P2', 'Voice', { pitched: 8, activeMeasures: 4, measures: 5, step: 'D' }),
+    ]);
+
+    const result = normalizeVocalParts(xml, 1);
+
+    expect(result.removedPartIds).toEqual([]);
+    expect(result.mergedPartIds).toEqual(['P2']);
+    expect(bodyPart(result.xml, 'P1')).toContain('<step>D</step>');
+  });
 });
 
 describe('normalizeVocalParts logical staff merging', () => {
@@ -137,6 +150,27 @@ describe('normalizeVocalParts logical staff merging', () => {
     expect(merged).not.toMatch(/<note>[\s\S]*?<voice>upper<\/voice>[\s\S]*?<voice>\d+<\/voice>[\s\S]*?<\/note>/);
     expect(merged).toContain('<voice>2</voice>');
   });
+
+  it('inserts a missing voice before ordered note-detail elements', () => {
+    const generated = score([
+      part('P1', 'Voice', { pitched: 2, activeMeasures: 2, measures: 2, step: 'C' }),
+      part('P2', 'Voice', { pitched: 2, activeMeasures: 2, measures: 2, step: 'D' }),
+    ]);
+    const xml = generated.replace(
+      /(<part id="P2">)([\s\S]*?)(<\/part>)/,
+      (_, open, inner, close) => `${open}${inner.replaceAll(
+        '<voice>1</voice><staff>1</staff>',
+        '<type>quarter</type><staff>1</staff><notations><tenuto/></notations><lyric><text>la</text></lyric>',
+      )}${close}`,
+    );
+
+    const result = normalizeVocalParts(xml, 1);
+    const merged = bodyPart(result.xml, 'P1');
+
+    expect(merged).toMatch(
+      /<step>D<\/step>[\s\S]*?<duration>4<\/duration><voice>2<\/voice><type>quarter<\/type><staff>1<\/staff><notations>[\s\S]*?<\/notations><lyric>[\s\S]*?<\/lyric>/,
+    );
+  });
 });
 
 describe('vocal-part normalization protocol', () => {
@@ -171,6 +205,21 @@ describe('vocal-part normalization protocol', () => {
     expect(result.vocalPartsBefore).toBe(2);
     expect(result.changed).toBe(false);
     expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3']);
+  });
+
+  it('preserves named single-line instruments instead of counting them as vocals', () => {
+    const xml = score([
+      part('P1', 'Soprano', { pitched: 12, activeMeasures: 12, measures: 12, step: 'C' }),
+      part('P2', 'Alto', { pitched: 12, activeMeasures: 12, measures: 12, step: 'D' }),
+      part('P3', 'Violin', { pitched: 12, activeMeasures: 12, measures: 12, step: 'E' }),
+      part('P4', 'Bass Guitar', { pitched: 12, activeMeasures: 12, measures: 12, step: 'F' }),
+    ]);
+
+    const result = normalizeVocalParts(xml, 2);
+
+    expect(result.vocalPartsBefore).toBe(2);
+    expect(result.changed).toBe(false);
+    expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3', 'P4']);
   });
 
   it('treats an explicitly named Voice as vocal even when divisi creates many chord tags', () => {
