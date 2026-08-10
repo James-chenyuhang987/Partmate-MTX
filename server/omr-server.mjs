@@ -579,6 +579,8 @@ const server = createServer(async (req, res) => {
         startedAt: Date.now(),
         engine,
       };
+      // 接单必留痕：没有这行，"上传了但 CPU 很低"这类问题只能靠猜
+      console.log(`[omr] 接单 ${filename}（${(body.length / 1024 / 1024).toFixed(1)}MB）→ ${engine}, job=${job.id.slice(0, 8)}`);
       void processOmrJob(job, engine, filename, body);
       res.writeHead(202, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ jobId: job.id }));
