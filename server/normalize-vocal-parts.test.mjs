@@ -119,6 +119,24 @@ describe('normalizeVocalParts logical staff merging', () => {
     expect(merged).toMatch(/<step>C<\/step>[\s\S]*?<duration>8<\/duration>/);
     expect(merged).toMatch(/<step>D<\/step>[\s\S]*?<duration>8<\/duration>/);
   });
+
+  it('remaps non-numeric MusicXML voice names without duplicating voice elements', () => {
+    const generated = score([
+      part('P1', 'Voice', { pitched: 10, activeMeasures: 10, measures: 10, step: 'C' }),
+      part('P2', 'Voice', { pitched: 10, activeMeasures: 10, measures: 10, step: 'D' }),
+    ]);
+    const xml = generated.replace(
+      /(<part id="P2">)([\s\S]*?)(<\/part>)/,
+      (_, open, inner, close) => `${open}${inner.replaceAll('<voice>1</voice>', '<voice>upper</voice>')}${close}`,
+    );
+
+    const result = normalizeVocalParts(xml, 1);
+    const merged = bodyPart(result.xml, 'P1');
+
+    expect(merged).not.toContain('<voice>upper</voice>');
+    expect(merged).not.toMatch(/<note>[\s\S]*?<voice>upper<\/voice>[\s\S]*?<voice>\d+<\/voice>[\s\S]*?<\/note>/);
+    expect(merged).toContain('<voice>2</voice>');
+  });
 });
 
 describe('vocal-part normalization protocol', () => {

@@ -123,7 +123,7 @@ function cursorAtEnd(sequence) {
 }
 
 function voiceMapForPart(inner, firstVoice) {
-  const sourceVoices = [...new Set([...inner.matchAll(/<voice>(\d+)<\/voice>/g)].map((match) => match[1]))];
+  const sourceVoices = [...new Set([...inner.matchAll(/<voice>([^<]+)<\/voice>/g)].map((match) => match[1]))];
   if (sourceVoices.length === 0) sourceVoices.push('1');
   return new Map(sourceVoices.map((voice, index) => [voice, firstVoice + index]));
 }
@@ -132,8 +132,8 @@ function remapSequence(sequence, voiceMap) {
   const fallback = voiceMap.values().next().value;
   return sequence.replace(/<note(?:\s[^>]*)?>[\s\S]*?<\/note>/g, (note) => {
     let rewritten = note.replace(/<staff>\d+<\/staff>/g, '<staff>1</staff>');
-    const voice = rewritten.match(/<voice>(\d+)<\/voice>/)?.[1];
-    if (voice) return rewritten.replace(/<voice>\d+<\/voice>/, `<voice>${voiceMap.get(voice) ?? fallback}</voice>`);
+    const voice = rewritten.match(/<voice>([^<]+)<\/voice>/)?.[1];
+    if (voice) return rewritten.replace(/<voice>[^<]+<\/voice>/, `<voice>${voiceMap.get(voice) ?? fallback}</voice>`);
     return rewritten.replace(/<\/note>$/, `<voice>${fallback}</voice></note>`);
   });
 }
