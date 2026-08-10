@@ -62,11 +62,21 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
     const partName = parts[i];
     for (const voice of ins.Voices ?? []) {
       for (const entry of voice.VoiceEntries ?? []) {
-        const container = entry?.ParentSourceStaffEntry?.VerticalContainerParent;
-        const measure = container?.ParentMeasure;
-        const absWhole: number =
-          container?.getAbsoluteTimestamp?.()?.RealValue ??
-          (measure?.AbsoluteTimestamp?.RealValue ?? 0) + (entry?.Timestamp?.RealValue ?? 0);
+        // OMR 畸形条目（缺 Timestamp/Fraction 不完整）会让 OSMD 的分数运算
+        // 从内部抛错（reading 'denominator'）——跳过这一条，别让一条坏数据
+        // 毁掉整个模型（谱面已渲染，声部/混音台/导出全因此消失过）
+        let absWhole: number;
+        try {
+          const container = entry?.ParentSourceStaffEntry?.VerticalContainerParent;
+          const measure0 = container?.ParentMeasure;
+          absWhole =
+            container?.getAbsoluteTimestamp?.()?.RealValue ??
+            (measure0?.AbsoluteTimestamp?.RealValue ?? 0) + (entry?.Timestamp?.RealValue ?? 0);
+        } catch {
+          continue;
+        }
+        if (!Number.isFinite(absWhole)) continue;
+        const measure = entry?.ParentSourceStaffEntry?.VerticalContainerParent?.ParentMeasure;
         for (const note of entry?.Notes ?? []) {
           if (!note?.Pitch || note.isRest?.()) continue;
 
