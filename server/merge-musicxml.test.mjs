@@ -89,6 +89,18 @@ describe('mergeMusicXml', () => {
     expect(count(piano, /<rest measure="yes"\/>/g)).toBe(4);
   });
 
+  it('声部数相同的段按位置对齐——谱号识别噪声不再炸出新声部', () => {
+    const { xml, merged, padded } = mergeMusicXml([
+      movement([VOICE, PIANO], 4),
+      // 第二页：谱号被 OMR 认错（G→C）、声部名丢失——特征全变但数量没变
+      movement([{ id: 'P1', name: '', clef: 'C' }, { id: 'P2', name: '', clef: 'G' }], 5),
+    ]);
+    expect(merged).toBe(2);
+    expect(padded).toBe(0); // 位置对齐：一个休止都不用垫
+    expect(count(xml, /<part id="/g)).toBe(2); // 还是 2 个声部，没爆炸
+    expect(count(partOf(xml, 'S1'), /<measure/g)).toBe(9);
+  });
+
   it('垫的休止时值跟随拍号', () => {
     const { xml } = mergeMusicXml([
       movement([VOICE, PIANO], 2, { time: [3, 4] }),

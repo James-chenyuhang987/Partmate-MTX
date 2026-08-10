@@ -123,26 +123,35 @@ export function mergeMusicXml(xmlTexts) {
     if (t) time = { beats: Number(t[1]), beatType: Number(t[2]) };
     // ponytail: 拍号取段首、段内变拍不跟——垫的休止本就是占位，校对兜底
 
-    // 特征配对：每个声部找第一个特征相同且本段未占用的槽；找不到就开新槽
+    // 配对策略：声部数与现有槽相同 → 按位置对齐（同一本书各页排版稳定，
+    // 而 OMR 对谱号/声部名的识别每页都有噪声——按特征对会把噪声当新声部，
+    // 一本 3 声部的谱拼出 8 个"声部"）；数量不等才退回特征匹配
+    // （钢琴独奏页、声部中途加入等真实差异靠特征识别）。
     const taken = new Set();
     const assign = new Map(); // slotIndex → measures
-    for (const p of parts) {
-      const sig = partSignature(scoreParts.get(p.id), p.inner);
-      let idx = slots.findIndex((s, i) => !taken.has(i) && s.sig === sig);
-      if (idx === -1) {
-        idx = slots.length;
-        // 新声部：前面各段的位置垫整小节休止
-        const prefix = Array.from({ length: total }, () => restMeasure(time));
-        padded += total;
-        slots.push({
-          sig,
-          scorePart: stripInstrumentRefs(scoreParts.get(p.id) ?? `<score-part id="X"><part-name></part-name></score-part>`),
-          measures: prefix,
-        });
+    const positional = slots.length > 0 && parts.length === slots.length;
+    parts.forEach((p, pi) => {
+      let idx;
+      if (positional) {
+        idx = pi;
+      } else {
+        const sig = partSignature(scoreParts.get(p.id), p.inner);
+        idx = slots.findIndex((s, i) => !taken.has(i) && s.sig === sig);
+        if (idx === -1) {
+          idx = slots.length;
+          // 新声部：前面各段的位置垫整小节休止
+          const prefix = Array.from({ length: total }, () => restMeasure(time));
+          padded += total;
+          slots.push({
+            sig,
+            scorePart: stripInstrumentRefs(scoreParts.get(p.id) ?? `<score-part id="X"><part-name></part-name></score-part>`),
+            measures: prefix,
+          });
+        }
       }
       taken.add(idx);
       assign.set(idx, extractMeasures(stripInstrumentRefs(p.inner)));
-    }
+    });
 
     const segCount = Math.max(...[...assign.values()].map((m) => m.length));
     slots.forEach((slot, i) => {
