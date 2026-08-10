@@ -231,8 +231,14 @@ function friendlyEngineError(err) {
   return null;
 }
 
-/** 并行页数：4 核 VPS 留一个核给系统/node；每个 JVM 约 900MB，内存也刚好 */
-const PAGE_PARALLELISM = Number(process.env.OMR_PAGE_PARALLELISM ?? 3);
+/**
+ * 拆页并行数；0（默认）= 整本识别。
+ * 取舍（实测同一份 9 页谱）：拆页 3 实例 2 分钟出结果但声部拼成 8 个
+ * （各页谱表检测不稳、数量页页不同，事后按特征拼不回去）；整本 5 分钟
+ * 但 Audiveris 自己做跨页声部归并，出来是干净的声部。合唱陪练里声部
+ * 正确是硬需求——准确优先，要速度自行设 OMR_PAGE_PARALLELISM=3。
+ */
+const PAGE_PARALLELISM = Number(process.env.OMR_PAGE_PARALLELISM ?? 0);
 
 /** 多页 PDF 拆成单页文件；单页/非 PDF/无 pdfseparate 时返回空数组（走整本路径）。 */
 async function splitPdfPages(input, outDir) {
@@ -272,7 +278,7 @@ async function runEngine(engine, inputPath, outDir) {
     // 多页 PDF 按页拆开并行识别：Audiveris 页间流水线是串行的（实测整机
     // 只吃 ~40% CPU），拆页开多实例才能吃满多核；产物由 mergeMusicXml
     // 按声部特征拼回（页边界切分正是它的用武之地）
-    const pages = await splitPdfPages(input, outDir);
+    const pages = PAGE_PARALLELISM > 1 ? await splitPdfPages(input, outDir) : [];
     if (pages.length <= 1) {
       await execWatched(bin, argsFor(input), { timeout: EXEC_TIMEOUT_MS });
       return;
