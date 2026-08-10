@@ -15,7 +15,7 @@
  * 纯 node 标准库，无依赖。启动：npm run omr（端口 8017，vite 代理 /api）。
  */
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, extname, normalize, resolve } from 'node:path';
@@ -61,7 +61,8 @@ async function serveStatic(req, res) {
   res.writeHead(200, { 'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream' });
   res.end(data);
 }
-const EXEC_TIMEOUT_MS = 5 * 60 * 1000; // OMR 很慢，给 5 分钟
+// 用户 14MB/25 小节的真实 PDF 在冷 JVM 下 5 分钟不够（曾在 08:05 撞线被杀）
+const EXEC_TIMEOUT_MS = 15 * 60 * 1000;
 const IS_MAC = process.platform === 'darwin';
 
 /** 图像工具跨平台：macOS 用 sips；Linux 用 pdftoppm(poppler) + ImageMagick */
@@ -233,7 +234,7 @@ function friendlyEngineError(err) {
 async function runEngine(engine, inputPath, outDir) {
   if (engine === 'mock') {
     const cmd = process.env.OMR_CMD.replaceAll('{in}', inputPath).replaceAll('{outdir}', outDir);
-    await execFileP('sh', ['-c', cmd], { timeout: EXEC_TIMEOUT_MS });
+    await execWatched('sh', ['-c', cmd], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
   const input = await prepareInput(engine, inputPath, outDir);
@@ -247,16 +248,18 @@ async function runEngine(engine, inputPath, outDir) {
       // 还常不一致）。我们只处理单曲，切段有百害而无一利；万一还切（如
       // 页间空隙触发），下游 mergeMusicXml 兜底
       '-constant', 'org.audiveris.omr.sheet.ProcessingSwitches.indentations=false',
+      // 多核并行（默认关，只吃 1 个多核）：多页 PDF 各页可并行流水线
+      '-constant', 'org.audiveris.omr.util.OmrExecutors.defaultParallelism=true',
       input,
     ], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
   if (engine === 'homr') {
     // homr 把 .musicxml 输出在输入图片旁边——findResult 扫整个工作目录
-    await execFileP('uvx', ['homr', input], { timeout: EXEC_TIMEOUT_MS });
+    await execWatched('uvx', ['homr', input], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
-  await execFileP('oemer', [input, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
+  await execWatched('oemer', [input, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
 }
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB：手机原图/扫描 PDF 足够
@@ -441,10 +444,74 @@ let busy = false;
 /** 当前/最近一个识别任务（单飞：同一时刻只有一个） */
 let job = null;
 
+/** 正在跑的引擎子进程（弃单看门狗要杀的就是它） */
+let activeChild = null;
+
+/**
+ * 引擎专用 exec：spawn + detached 让引擎自成进程组——取消/超时必须杀整组，
+ * 引擎往往是"启动器 → java/实际进程"两层，只杀外层会留下孤儿继续烧 CPU
+ * （实测：execFile 会忽略 detached 选项，组杀 ESRCH，必须用 spawn）。
+ * 错误对象带 stdout/stderr/message，与 execFileP 同形（friendlyEngineError 靠它们）。
+ */
+function execWatched(file, args, { timeout } = {}) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    activeChild = child;
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    const timer = timeout
+      ? setTimeout(() => killGroup(child), timeout)
+      : null;
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (timer) clearTimeout(timer);
+      if (activeChild === child) activeChild = null;
+      if (code === 0) {
+        resolvePromise({ stdout, stderr });
+        return;
+      }
+      const err = new Error(`${file} 退出 ${code ?? signal}：${stderr.slice(-400)}`);
+      Object.assign(err, { code, signal, stdout, stderr });
+      reject(err);
+    });
+  });
+}
+
+function killGroup(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL'); // 负 pid = 进程组
+  } catch {
+    child.kill('SIGKILL'); // 组已散：退回单杀
+  }
+}
+
+/** 杀掉正在跑的引擎（整个进程组）。 */
+function killActiveEngine() {
+  if (activeChild) killGroup(activeChild);
+}
+
+/**
+ * 弃单看门狗的宽限期：前端每 2s 轮询一次，但浏览器对后台标签页有强节流
+ * （最低约每分钟醒一次）——切去别的标签不是弃单，宽限必须给到分钟级。
+ */
+const CANCEL_AFTER_MS = Number(process.env.OMR_CANCEL_MS ?? 3 * 60 * 1000);
+
 /** 后台跑完整识别流程，结果/错误写回 job；busy 在这里释放。 */
 async function processOmrJob(theJob, engine, filename, body) {
   const safeExt = extname(filename).toLowerCase() || '.png';
   const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
+  // 用户关了网页就没人再轮询——别让 Audiveris 空烧 CPU、占着单飞坑位
+  const watchdog = setInterval(() => {
+    if (theJob.state !== 'running') return;
+    if (Date.now() - theJob.lastPollAt < CANCEL_AFTER_MS) return;
+    theJob.state = 'error';
+    theJob.errorStatus = 499;
+    theJob.errorText = '任务已取消（页面已离开，无人查询结果）';
+    console.log(`[omr] 弃单取消 job=${theJob.id.slice(0, 8)}（${Math.round(CANCEL_AFTER_MS / 1000)}s 无轮询）`);
+    killActiveEngine();
+  }, 15000);
   try {
     const inputPath = join(work, `input${safeExt}`);
     await writeFile(inputPath, body);
@@ -454,6 +521,7 @@ async function processOmrJob(theJob, engine, filename, body) {
     try {
       await runEngine(engine, inputPath, outDir);
     } catch (err) {
+      if (theJob.state === 'error') return; // 看门狗已取消：别覆盖取消原因
       const friendly = friendlyEngineError(err);
       theJob.state = 'error';
       theJob.errorStatus = friendly ? 422 : 500;
@@ -496,11 +564,21 @@ async function processOmrJob(theJob, engine, filename, body) {
     theJob.mergedCount = mergedCount;
     theJob.state = 'done';
   } catch (err) {
-    theJob.state = 'error';
-    theJob.errorStatus = 500;
-    theJob.errorText = String(err?.message ?? err).slice(0, 300);
+    if (theJob.state !== 'error') {
+      theJob.state = 'error';
+      theJob.errorStatus = 500;
+      theJob.errorText = String(err?.message ?? err).slice(0, 300);
+    }
   } finally {
+    clearInterval(watchdog);
     busy = false;
+    // 结束也必留痕（成功/失败/被杀都要能从日志看出来，别再靠反推）
+    const sec = Math.round((Date.now() - theJob.startedAt) / 1000);
+    if (theJob.state === 'done') {
+      console.log(`[omr] 完成 job=${theJob.id.slice(0, 8)}（${sec}s，${(theJob.resultData.length / 1024).toFixed(0)}KB）`);
+    } else {
+      console.warn(`[omr] 失败 job=${theJob.id.slice(0, 8)}（${sec}s）：${theJob.errorText}`);
+    }
     void execFileP('rm', ['-rf', work]).catch(() => {}); // 别让 /tmp 越积越多
   }
 }
@@ -577,6 +655,7 @@ const server = createServer(async (req, res) => {
         id: randomUUID(),
         state: 'running',
         startedAt: Date.now(),
+        lastPollAt: Date.now(), // 弃单看门狗：多久没人来问结果了
         engine,
       };
       // 接单必留痕：没有这行，"上传了但 CPU 很低"这类问题只能靠猜
@@ -595,6 +674,7 @@ const server = createServer(async (req, res) => {
         res.end(JSON.stringify({ error: '任务不存在或已过期（服务可能重启过），请重新扫描' }));
         return;
       }
+      job.lastPollAt = Date.now();
       if (job.state === 'running') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ state: 'running', elapsedS: Math.round((Date.now() - job.startedAt) / 1000) }));
