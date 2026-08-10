@@ -9,6 +9,7 @@
  */
 import { ScoreRenderer } from './score/renderer';
 import { dimOtherParts } from './score/dim-parts';
+import { applyPartHints, type PartHints } from './score/parser';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -439,11 +440,12 @@ function applyPendingScoreRender(): void {
   dimOtherParts(renderer.osmd, selectedPart);
 }
 
-async function loadScore(source: File | string, fromOmr = false): Promise<void> {
+async function loadScore(source: File | string, fromOmr = false, hints?: PartHints): Promise<void> {
   const container = $('score');
   container.innerHTML = '';
   renderer = new ScoreRenderer(container);
-  model = await renderer.load(source);
+  // 后处理：按提示折叠"逻辑声部漂移"（divisi 让引擎多认声部）+ 同行双音拆 ·上/·下
+  model = applyPartHints(await renderer.load(source), hints);
   // 调试句柄（无麦环境下验证复盘渲染用）
   const w = window as unknown as Record<string, unknown>;
   w.__osmd = renderer.osmd;
@@ -454,7 +456,7 @@ async function loadScore(source: File | string, fromOmr = false): Promise<void> 
   w.__partNotes = () => partNotes;
   w.__model = () => model;
   w.__demoTrack = () => demoTrack;
-  w.__loadOmr = (url: string) => loadScore(url, true); // 模拟 OMR 导入路径
+  w.__loadOmr = (url: string, hints?: PartHints) => loadScore(url, true, hints); // 模拟 OMR 导入路径
   w.__cursor = () => cursor;
 
   buildMeasureMap(model);
@@ -1009,18 +1011,41 @@ $('sample-btn').addEventListener('click', () => {
 });
 
 // ── OMR 扫描导入 / 导出 ───────────────────────────────────────────────────────
+/**
+ * 扫描前的小问题：预期人声声部数（帮助折叠"逻辑声部漂移"——divisi 段落
+ * 会让引擎把 2 声部认成 4 个）。返回 null=用户取消；vocalParts null=自动。
+ */
+function askScanHints(): Promise<PartHints | null> {
+  return new Promise((resolve) => {
+    const overlay = $('scan-hint-overlay');
+    overlay.hidden = false;
+    const done = (result: PartHints | null): void => {
+      overlay.hidden = true;
+      overlay.querySelectorAll('button').forEach((b) => { b.onclick = null; });
+      resolve(result);
+    };
+    overlay.querySelectorAll<HTMLButtonElement>('button[data-parts]').forEach((b) => {
+      b.onclick = () => done({ vocalParts: b.dataset.parts === 'auto' ? null : Number(b.dataset.parts) });
+    });
+    $<HTMLButtonElement>('scan-hint-cancel').onclick = () => done(null);
+  });
+}
+
 $<HTMLInputElement>('scan-input').addEventListener('change', (e) => {
   const file = (e.target as HTMLInputElement).files?.[0];
   (e.target as HTMLInputElement).value = '';
   if (!file) return;
-  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-    void scanImport(file); // PDF 不走涂抹（Audiveris 自己处理多页）
-    return;
-  }
-  // 图片先过涂抹遮罩：把标题/手写/印章等干扰项涂掉再识别
-  void openMaskEditor(file).then((masked) => {
-    if (masked) void scanImport(masked);
-  });
+  void (async () => {
+    const hints = await askScanHints();
+    if (!hints) return; // 取消
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      void scanImport(file, hints); // PDF 不走涂抹（Audiveris 自己处理多页）
+      return;
+    }
+    // 图片先过涂抹遮罩：把标题/手写/印章等干扰项涂掉再识别
+    const masked = await openMaskEditor(file);
+    if (masked) void scanImport(masked, hints);
+  })();
 });
 
 /** 各引擎每单位（1 张图 / 1 页 PDF）的初始预估（秒）——只在没有历史样本时使用 */
@@ -1076,7 +1101,7 @@ function uploadFile(
   });
 }
 
-async function scanImport(file: File): Promise<void> {
+async function scanImport(file: File, hints?: PartHints): Promise<void> {
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
     $('status').textContent =
       `文件太大（${Math.round(file.size / 1024 / 1024)}MB，上限 ${MAX_UPLOAD_MB}MB）——`
@@ -1173,7 +1198,7 @@ async function scanImport(file: File): Promise<void> {
     recordScanSample(usedEngine, { units, sec: ranQuarterTicks / 4 });
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
-    await loadScore(new File([blob], name), true);
+    await loadScore(new File([blob], name), true, hints);
     // 服务端在原始 XML 上做的时值校验（OSMD 解析会把溢出归一化，前端看不到）
     const suspects = resp.headers.get('x-suspect-measures');
     $('omr-suspects').textContent = suspects

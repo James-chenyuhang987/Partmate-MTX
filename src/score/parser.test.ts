@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import type { NoteModel, ScoreModel } from '../vendor/sing-attune/score-model';
-import { basePartName, extractScoreModel, splitDoubledParts } from './parser';
+import { applyPartHints, basePartName, extractScoreModel, foldParts, splitDoubledParts } from './parser';
 
 /** 造一条正常的 VoiceEntry（beat = whole note 时间戳 ×4）。 */
 function entry(absWhole: number, midiHalfTone: number, measureNumber: number) {
@@ -113,6 +113,50 @@ describe('splitDoubledParts', () => {
     notes.push(note('Voice', 5, 60), note('Voice', 11, 60)); // 只有 2/20 拍是双音
     const out = splitDoubledParts(modelOf(['Voice'], notes));
     expect(out.parts).toEqual(['Voice']);
+  });
+});
+
+describe('foldParts / applyPartHints', () => {
+  /** 2 声部 + divisi：引擎认成 4 个人声声部 + 1 个钢琴 */
+  function driftedModel(): ScoreModel {
+    const notes: NoteModel[] = [];
+    for (let b = 0; b < 12; b++) {
+      notes.push(note('Voice', b, 72));    // S
+      notes.push(note('Voice 2', b, 67));  // S2（divisi 分出来的）
+      notes.push(note('Voice 3', b, 64));  // A
+      notes.push(note('Voice 4', b, 60));  // A2
+      for (const m of [48, 52, 55]) notes.push(note('Piano', b, m)); // 伴奏三和弦
+    }
+    return modelOf(['Voice', 'Voice 2', 'Voice 3', 'Voice 4', 'Piano'], notes);
+  }
+
+  it('K=4 折叠到 N=2：上下相邻并桶，伴奏豁免', () => {
+    const out = foldParts(driftedModel(), 2);
+    expect(out.parts).toEqual(['Voice', 'Voice 3', 'Piano']);
+    const p1 = out.notes.filter((n) => n.part === 'Voice');
+    expect([...new Set(p1.map((n) => n.midi))].sort()).toEqual([67, 72]); // S+S2 并成双音
+    expect(out.notes.filter((n) => n.part === 'Piano')).toHaveLength(36); // 伴奏原样
+  });
+
+  it('K=3 折到 N=2：靠前的桶多拿（2+1）', () => {
+    const m = driftedModel();
+    const three = { ...m, parts: m.parts.slice(0, 3), notes: m.notes.filter((n) => n.part !== 'Voice 4' && n.part !== 'Piano') };
+    const out = foldParts(three, 2);
+    expect(out.parts).toEqual(['Voice', 'Voice 3']);
+    expect([...new Set(out.notes.filter((n) => n.part === 'Voice 3').map((n) => n.midi))]).toEqual([64]);
+  });
+
+  it('声部数不超过预期 / 自动模式：不折叠', () => {
+    const m = driftedModel();
+    expect(foldParts(m, 5).parts).toEqual(m.parts);
+    expect(applyPartHints(m, { vocalParts: null }).parts.length).toBeGreaterThan(0);
+  });
+
+  it('applyPartHints 全链：折叠出的双音再拆 ·上/·下，音高归属正确', () => {
+    const out = applyPartHints(driftedModel(), { vocalParts: 2 });
+    expect(out.parts).toEqual(['Voice·上', 'Voice·下', 'Voice 3·上', 'Voice 3·下', 'Piano']);
+    const upper = out.notes.filter((n) => n.part === 'Voice·上');
+    expect([...new Set(upper.map((n) => n.midi))]).toEqual([72]); // 上线全是 S
   });
 });
 

@@ -137,10 +137,26 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
   }
 
   // ponytail: time_signatures unused by playback/detection; fill when a feature needs it
-  return splitDoubledParts({
+  // 注意返回原始物理声部——折叠/拆分等后处理由调用方走 applyPartHints
+  return {
     title, parts, notes, tempo_marks, time_signatures: [], total_beats,
     measureStartBeats,
-  });
+  };
+}
+
+/** 用户给的识别提示（扫描前的小问题）。 */
+export interface PartHints {
+  /** 预期人声声部数；null = 自动（不折叠） */
+  vocalParts: number | null;
+}
+
+/**
+ * 模型后处理总入口：先按提示折叠"逻辑声部漂移"（divisi 段落让 Audiveris
+ * 把 2 声部认成 4 个），再做同行双音拆分。所有加载路径统一走这里。
+ */
+export function applyPartHints(model: ScoreModel, hints?: PartHints): ScoreModel {
+  const folded = hints?.vocalParts ? foldParts(model, hints.vocalParts) : model;
+  return splitDoubledParts(folded);
 }
 
 // ── 同行双音拆分（闭式合唱谱：SA/TB 挤一行，双音记谱）───────────────────────
@@ -151,8 +167,59 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
 
 /** 双音拍占比达到该值才认定"并行双线"（偶发和音不拆） */
 const SPLIT_MIN_DOUBLE_RATIO = 0.3;
-/** 三音以上拍占比超过该值视为钢琴式和弦声部，不拆 */
+/** 三音以上拍占比超过该值视为钢琴式和弦声部，不拆/不折叠 */
 const SPLIT_MAX_TRIPLE_RATIO = 0.1;
+
+/** 按起拍分组（同拍即"同时唱响"；1/1024 拍粒度容住浮点误差）。 */
+function groupByBeat(notes: NoteModel[]): NoteModel[][] {
+  const byBeat = new Map<number, NoteModel[]>();
+  for (const n of notes) {
+    const key = Math.round(n.beat_start * 1024);
+    const group = byBeat.get(key);
+    if (group) group.push(n);
+    else byBeat.set(key, [n]);
+  }
+  return [...byBeat.values()];
+}
+
+/** 和弦密集（三音以上拍多）= 伴奏声部：折叠与拆分都不碰它。 */
+function isAccompaniment(notes: NoteModel[]): boolean {
+  const groups = groupByBeat(notes);
+  if (groups.length === 0) return false;
+  return groups.filter((g) => g.length >= 3).length / groups.length > SPLIT_MAX_TRIPLE_RATIO;
+}
+
+/**
+ * 逻辑声部折叠：divisi 段落会让 Audiveris 把 2 个声部认成 3-4 个
+ * （分支段多出的谱表被开成新逻辑声部）。按用户给的预期声部数 N，把
+ * 人声声部依上下顺序折进 N 个桶（K=4,N=2 → (1,2)(3,4)，对应 S,S2/A,A2
+ * 或 S,A/T,B 的排版惯例）；折出的双音形态交给 splitDoubledParts 拆
+ * ·上/·下，归属按音高重排——比引擎的声部归并稳。伴奏声部豁免。
+ */
+export function foldParts(model: ScoreModel, vocalParts: number): ScoreModel {
+  const notesOf = new Map(model.parts.map((p) => [p, model.notes.filter((n) => n.part === p)]));
+  const voiceLike = model.parts.filter((p) => !isAccompaniment(notesOf.get(p) ?? []));
+  if (vocalParts < 1 || voiceLike.length <= vocalParts) return model;
+
+  // 连续均分，靠前的桶多拿余数：K=3,N=2 → 2+1
+  const base = Math.floor(voiceLike.length / vocalParts);
+  const extra = voiceLike.length % vocalParts;
+  const rename = new Map<string, string>(); // 物理声部 → 逻辑声部名（桶首名）
+  let cursor = 0;
+  for (let b = 0; b < vocalParts; b++) {
+    const size = base + (b < extra ? 1 : 0);
+    const bucket = voiceLike.slice(cursor, cursor + size);
+    cursor += size;
+    for (const p of bucket) rename.set(p, bucket[0]);
+  }
+
+  const parts = model.parts
+    .filter((p) => !rename.has(p) || rename.get(p) === p); // 桶首留位，其余成员并入
+  const notes = model.notes
+    .map((n) => (rename.has(n.part) ? { ...n, part: rename.get(n.part) as string } : n))
+    .sort((a, b) => a.beat_start - b.beat_start || a.part.localeCompare(b.part));
+  return { ...model, parts, notes };
+}
 
 /** 拆分后（或原样）的声部名后缀还原：淡化谱面时要映射回真实 instrument。 */
 export function basePartName(part: string): string {
@@ -166,21 +233,12 @@ export function splitDoubledParts(model: ScoreModel): ScoreModel {
 
   for (const part of model.parts) {
     const partNotes = model.notes.filter((n) => n.part === part);
-    // 按起拍分组（同拍即"同时唱响"；1/1024 拍粒度容住浮点误差）
-    const byBeat = new Map<number, NoteModel[]>();
-    for (const n of partNotes) {
-      const key = Math.round(n.beat_start * 1024);
-      const group = byBeat.get(key);
-      if (group) group.push(n);
-      else byBeat.set(key, [n]);
-    }
-    const groups = [...byBeat.values()];
+    const groups = groupByBeat(partNotes);
     const doubles = groups.filter((g) => g.length >= 2).length;
-    const triples = groups.filter((g) => g.length >= 3).length;
     const splittable = partNotes.length > 8
       && groups.length > 0
       && doubles / groups.length >= SPLIT_MIN_DOUBLE_RATIO
-      && triples / groups.length <= SPLIT_MAX_TRIPLE_RATIO;
+      && !isAccompaniment(partNotes);
 
     if (!splittable) {
       parts.push(part);

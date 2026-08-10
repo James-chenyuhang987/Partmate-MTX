@@ -302,6 +302,22 @@
       </main>
     </div>
 
+    <!-- 扫描前小问题（帮助识别：divisi 段落会让引擎多认声部） -->
+    <div id="scan-hint-overlay" class="mask-overlay" hidden>
+      <div class="mask-panel hint-panel">
+        <b>这份谱有几个人声声部？</b>
+        <p>合唱谱的分支（divisi）段落常让识别多认出声部——告诉我们预期数量，识别后会自动折叠回去。伴奏声部不用数。</p>
+        <div class="hint-options">
+          <button data-parts="auto" class="primary">不确定 / 自动</button>
+          <button data-parts="1">1 个</button>
+          <button data-parts="2">2 个</button>
+          <button data-parts="3">3 个</button>
+          <button data-parts="4">4 个</button>
+        </div>
+        <button id="scan-hint-cancel" class="ghost">取消导入</button>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
