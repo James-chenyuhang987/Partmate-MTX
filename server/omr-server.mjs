@@ -254,10 +254,10 @@ async function splitPdfPages(input, outDir) {
   return files.length > 1 ? files.map((f) => join(pagesDir, f)) : [];
 }
 
-async function runEngine(engine, inputPath, outDir) {
+async function runEngine(theJob, engine, inputPath, outDir) {
   if (engine === 'mock') {
     const cmd = process.env.OMR_CMD.replaceAll('{in}', inputPath).replaceAll('{outdir}', outDir);
-    await execWatched('sh', ['-c', cmd], { timeout: EXEC_TIMEOUT_MS });
+    await execWatched(theJob, 'sh', ['-c', cmd], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
   const input = await prepareInput(engine, inputPath, outDir);
@@ -280,18 +280,18 @@ async function runEngine(engine, inputPath, outDir) {
     // 按声部特征拼回（页边界切分正是它的用武之地）
     const pages = PAGE_PARALLELISM > 1 ? await splitPdfPages(input, outDir) : [];
     if (pages.length <= 1) {
-      await execWatched(bin, argsFor(input), { timeout: EXEC_TIMEOUT_MS });
+      await execWatched(theJob, bin, argsFor(input), { timeout: EXEC_TIMEOUT_MS });
       return;
     }
     const errors = [];
     let next = 0;
     const worker = async () => {
       for (;;) {
-        if (engineCancelled) return; // 取消/弃单后不再领新页（否则杀了也白杀）
+        if (theJob.cancelled) return; // 取消/弃单后不再领新页（否则杀了也白杀）
         const mine = next++;
         if (mine >= pages.length) return;
         try {
-          await execWatched(bin, argsFor(pages[mine]), { timeout: EXEC_TIMEOUT_MS });
+          await execWatched(theJob, bin, argsFor(pages[mine]), { timeout: EXEC_TIMEOUT_MS });
         } catch (err) {
           errors.push(err); // 单页失败（封面页/插图页很正常）不拖垮整本
         }
@@ -304,10 +304,10 @@ async function runEngine(engine, inputPath, outDir) {
   }
   if (engine === 'homr') {
     // homr 把 .musicxml 输出在输入图片旁边——findResult 扫整个工作目录
-    await execWatched('uvx', ['homr', input], { timeout: EXEC_TIMEOUT_MS });
+    await execWatched(theJob, 'uvx', ['homr', input], { timeout: EXEC_TIMEOUT_MS });
     return;
   }
-  await execWatched('oemer', [input, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
+  await execWatched(theJob, 'oemer', [input, '-o', join(outDir, 'result.musicxml')], { timeout: EXEC_TIMEOUT_MS });
 }
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB：手机原图/扫描 PDF 足够
@@ -488,28 +488,46 @@ async function handleExplain(body) {
   };
 }
 
-let busy = false;
-/** 当前/最近一个识别任务（单飞：同一时刻只有一个） */
-let job = null;
+// ── 任务调度：双并发 + FIFO 排队 ─────────────────────────────────────────────
+// 整本模式一个 JVM 约 160% CPU / 1GB 内存，4 核 5.8GB 的 VPS 容得下两个同跑；
+// 再多的进排队（多人用户测试场景：人人都能提交，不再吃 429 手动重试）。
+const MAX_CONCURRENT = Number(process.env.OMR_MAX_CONCURRENT ?? 2);
+const MAX_QUEUE = 5; // 排队上限：body 常驻内存（最大 95MB/个），别让人挤爆
 
-/** 正在跑的引擎子进程们（拆页并行会同时有多个；弃单看门狗要杀的就是它们） */
-const activeChildren = new Set();
+/** 全部任务：id → job（queued/running/done/error；结束后由清扫器回收） */
+const jobs = new Map();
+/** 等待中的任务（FIFO） */
+const queue = [];
+let runningCount = 0;
+
+/** 有空位就从队头拉任务开跑。 */
+function pumpQueue() {
+  while (runningCount < MAX_CONCURRENT && queue.length > 0) {
+    const next = queue.shift();
+    if (next.state !== 'queued') continue; // 排队时被取消/弃单
+    next.state = 'running';
+    next.startedAt = Date.now();
+    runningCount++;
+    console.log(`[omr] 开跑 ${next.filename}（排队 ${Math.round((Date.now() - next.enqueuedAt) / 1000)}s）job=${next.id.slice(0, 8)}`);
+    void processOmrJob(next).finally(() => {
+      runningCount--;
+      pumpQueue();
+    });
+  }
+}
 
 /**
  * 引擎专用 exec：spawn + detached 让引擎自成进程组——取消/超时必须杀整组，
  * 引擎往往是"启动器 → java/实际进程"两层，只杀外层会留下孤儿继续烧 CPU
  * （实测：execFile 会忽略 detached 选项，组杀 ESRCH，必须用 spawn）。
+ * 子进程登记在 job 上：并发任务的暂停/取消互不殃及。
  * 错误对象带 stdout/stderr/message，与 execFileP 同形（friendlyEngineError 靠它们）。
  */
-/** 引擎暂停/取消标志（单飞任务，全局即可）。 */
-let enginePaused = false;
-let engineCancelled = false;
-
-function execWatched(file, args, { timeout } = {}) {
+function execWatched(theJob, file, args, { timeout } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    activeChildren.add(child);
-    if (enginePaused) signalGroup(child, 'SIGSTOP'); // 暂停中启动的实例立即冻结
+    theJob.children.add(child);
+    if (theJob.paused) signalGroup(child, 'SIGSTOP'); // 暂停中启动的实例立即冻结
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
@@ -519,7 +537,7 @@ function execWatched(file, args, { timeout } = {}) {
     const armTimeout = () => {
       if (!timeout) return;
       timer = setTimeout(() => {
-        if (enginePaused) armTimeout();
+        if (theJob.paused) armTimeout();
         else killGroup(child);
       }, timeout);
     };
@@ -527,7 +545,7 @@ function execWatched(file, args, { timeout } = {}) {
     child.on('error', reject);
     child.on('close', (code, signal) => {
       if (timer) clearTimeout(timer);
-      activeChildren.delete(child);
+      theJob.children.delete(child);
       if (code === 0) {
         resolvePromise({ stdout, stderr });
         return;
@@ -552,16 +570,22 @@ function killGroup(child) {
   signalGroup(child, 'SIGKILL');
 }
 
-/** 杀掉正在跑的所有引擎实例（各自整个进程组），并阻止拆页 worker 领新页。 */
-function killActiveEngine() {
-  engineCancelled = true;
-  for (const child of activeChildren) killGroup(child);
+/** 取消一个任务：排队中直接出队，跑着的杀引擎（拆页 worker 也不再领新页）。 */
+function cancelJob(theJob, reason) {
+  theJob.state = 'error';
+  theJob.errorStatus = 499;
+  theJob.errorText = reason;
+  theJob.cancelled = true;
+  theJob.body = null; // 排队副本立即释放内存
+  const qi = queue.indexOf(theJob);
+  if (qi !== -1) queue.splice(qi, 1); // 尸体别占排位（后面的人排位要前移）
+  for (const child of theJob.children) killGroup(child);
 }
 
-/** 暂停/继续所有引擎实例（SIGSTOP 冻结，不占 CPU；SIGCONT 原地继续）。 */
-function setEnginePaused(paused) {
-  enginePaused = paused;
-  for (const child of activeChildren) signalGroup(child, paused ? 'SIGSTOP' : 'SIGCONT');
+/** 暂停/继续一个任务的全部引擎实例（SIGSTOP 冻结，不占 CPU；SIGCONT 原地继续）。 */
+function setJobPaused(theJob, paused) {
+  theJob.paused = paused;
+  for (const child of theJob.children) signalGroup(child, paused ? 'SIGSTOP' : 'SIGCONT');
 }
 
 /**
@@ -570,21 +594,34 @@ function setEnginePaused(paused) {
  */
 const CANCEL_AFTER_MS = Number(process.env.OMR_CANCEL_MS ?? 3 * 60 * 1000);
 
-/** 后台跑完整识别流程，结果/错误写回 job；busy 在这里释放。 */
-async function processOmrJob(theJob, engine, filename, body) {
-  enginePaused = false;
-  engineCancelled = false;
+// 全局清扫器：排队中的弃单也要清（看门狗只管跑着的），结束的任务回收内存
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, j] of jobs) {
+    if (j.state === 'queued' && now - j.lastPollAt > CANCEL_AFTER_MS) {
+      cancelJob(j, '任务已取消（页面已离开，无人查询结果）');
+      console.log(`[omr] 排队弃单 job=${id.slice(0, 8)}`);
+    }
+    // 结束 10 分钟后回收（结果早被前端取走；轮询会得到"任务不存在"）
+    if (j.state !== 'queued' && j.state !== 'running' && now - j.lastPollAt > 10 * 60 * 1000) {
+      jobs.delete(id);
+    }
+  }
+}, 15000).unref();
+
+/** 后台跑完整识别流程，结果/错误写回 job；并发额度由 pumpQueue 管理。 */
+async function processOmrJob(theJob) {
+  const { engine, filename } = theJob;
+  const body = theJob.body;
+  theJob.body = null; // 写盘后就不需要常驻内存了
   const safeExt = extname(filename).toLowerCase() || '.png';
   const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
-  // 用户关了网页就没人再轮询——别让 Audiveris 空烧 CPU、占着单飞坑位
+  // 用户关了网页就没人再轮询——别让 Audiveris 空烧 CPU、占着并发额度
   const watchdog = setInterval(() => {
     if (theJob.state !== 'running') return;
     if (Date.now() - theJob.lastPollAt < CANCEL_AFTER_MS) return;
-    theJob.state = 'error';
-    theJob.errorStatus = 499;
-    theJob.errorText = '任务已取消（页面已离开，无人查询结果）';
     console.log(`[omr] 弃单取消 job=${theJob.id.slice(0, 8)}（${Math.round(CANCEL_AFTER_MS / 1000)}s 无轮询）`);
-    killActiveEngine();
+    cancelJob(theJob, '任务已取消（页面已离开，无人查询结果）');
   }, 15000);
   try {
     const inputPath = join(work, `input${safeExt}`);
@@ -593,7 +630,7 @@ async function processOmrJob(theJob, engine, filename, body) {
     await execFileP('mkdir', ['-p', outDir]);
 
     try {
-      await runEngine(engine, inputPath, outDir);
+      await runEngine(theJob, engine, inputPath, outDir);
     } catch (err) {
       if (theJob.state === 'error') return; // 看门狗已取消：别覆盖取消原因
       const friendly = friendlyEngineError(err);
@@ -647,7 +684,6 @@ async function processOmrJob(theJob, engine, filename, body) {
     }
   } finally {
     clearInterval(watchdog);
-    busy = false;
     // 结束也必留痕（成功/失败/被杀都要能从日志看出来，别再靠反推）
     const sec = Math.round((Date.now() - theJob.startedAt) / 1000);
     if (theJob.state === 'done') {
@@ -709,10 +745,9 @@ const server = createServer(async (req, res) => {
     // 提交识别任务：立即返回 jobId，前端轮询取结果。
     // 之前是同步长请求，多页 PDF 超过 Cloudflare 免费版 ~100s 代理超时被掐（HTTP 524）。
     if (req.method === 'POST' && req.url === '/api/omr') {
-      // ponytail: 单飞锁——2 核小机器同时跑两个引擎会挤爆；要真排队再换队列
-      if (busy) {
+      if (queue.length >= MAX_QUEUE) {
         res.writeHead(429, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: '已有一份谱子在识别中，请稍候再试' }));
+        res.end(JSON.stringify({ error: `排队的谱子太多了（${queue.length} 份在等），请稍候再试` }));
         return;
       }
       const engine = await detectEngine();
@@ -725,77 +760,90 @@ const server = createServer(async (req, res) => {
         return;
       }
       const filename = decodeURIComponent(req.headers['x-filename'] ?? 'input.png');
-      const body = await readBody(req); // 读完再应答，避免半截上传占着任务位
-      busy = true;
-      job = {
+      const body = await readBody(req); // 读完再应答，避免半截上传占坑
+      const theJob = {
         id: randomUUID(),
-        state: 'running',
-        startedAt: Date.now(),
-        lastPollAt: Date.now(), // 弃单看门狗：多久没人来问结果了
+        state: 'queued',
+        enqueuedAt: Date.now(),
+        startedAt: Date.now(), // 开跑时会刷新
+        lastPollAt: Date.now(), // 弃单看门狗/清扫器：多久没人来问了
         engine,
+        filename,
+        body,
+        children: new Set(),
+        paused: false,
+        cancelled: false,
       };
+      jobs.set(theJob.id, theJob);
+      queue.push(theJob);
       // 接单必留痕：没有这行，"上传了但 CPU 很低"这类问题只能靠猜
-      console.log(`[omr] 接单 ${filename}（${(body.length / 1024 / 1024).toFixed(1)}MB）→ ${engine}, job=${job.id.slice(0, 8)}`);
-      void processOmrJob(job, engine, filename, body);
+      console.log(`[omr] 接单 ${filename}（${(body.length / 1024 / 1024).toFixed(1)}MB）→ ${engine}, job=${theJob.id.slice(0, 8)}，排队第 ${queue.length} 位`);
+      pumpQueue();
       res.writeHead(202, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jobId: job.id }));
+      res.end(JSON.stringify({ jobId: theJob.id }));
       return;
     }
 
-    // 轮询任务：running 秒回，done 返回二进制结果——每次请求都远短于 CF 超时
+    // 轮询任务：queued/running 秒回，done 返回二进制结果——每次请求都远短于 CF 超时
     if (req.method === 'GET' && req.url?.startsWith('/api/omr/job')) {
       const id = new URL(req.url, 'http://x').searchParams.get('id');
-      if (!job || job.id !== id) {
+      const theJob = jobs.get(id);
+      if (!theJob) {
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: '任务不存在或已过期（服务可能重启过），请重新扫描' }));
         return;
       }
-      job.lastPollAt = Date.now();
-      if (job.state === 'running') {
+      theJob.lastPollAt = Date.now();
+      if (theJob.state === 'queued') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ state: 'queued', position: queue.indexOf(theJob) + 1 }));
+        return;
+      }
+      if (theJob.state === 'running') {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({
           state: 'running',
-          paused: enginePaused,
-          elapsedS: Math.round((Date.now() - job.startedAt) / 1000),
+          paused: theJob.paused,
+          elapsedS: Math.round((Date.now() - theJob.startedAt) / 1000),
         }));
         return;
       }
-      if (job.state === 'error') {
-        res.writeHead(job.errorStatus ?? 500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ state: 'error', error: job.errorText }));
+      if (theJob.state === 'error') {
+        res.writeHead(theJob.errorStatus ?? 500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ state: 'error', error: theJob.errorText }));
         return;
       }
       res.writeHead(200, {
         'content-type': 'application/octet-stream',
-        'x-result-ext': job.resultExt,
-        'x-engine': job.engine,
-        'x-suspect-measures': job.suspects.join(','),
-        'x-merged-count': String(job.mergedCount ?? 1),
+        'x-result-ext': theJob.resultExt,
+        'x-engine': theJob.engine,
+        'x-suspect-measures': theJob.suspects.join(','),
+        'x-merged-count': String(theJob.mergedCount ?? 1),
       });
-      res.end(job.resultData);
+      res.end(theJob.resultData);
       return;
     }
-    // 识别任务的配套控制：暂停（SIGSTOP 冻结引擎，不烧 CPU）/ 继续 / 取消
+    // 识别任务的配套控制：暂停（SIGSTOP 冻结引擎，不烧 CPU）/ 继续 / 取消。
+    // 只作用于 id 指定的那一单——并发任务互不殃及。
     if (req.method === 'POST' && /^\/api\/omr\/(pause|resume|cancel)(\?|$)/.test(req.url ?? '')) {
       const action = req.url.match(/^\/api\/omr\/(\w+)/)[1];
       const id = new URL(req.url, 'http://x').searchParams.get('id');
-      if (!job || job.id !== id || job.state !== 'running') {
+      const theJob = jobs.get(id);
+      const controllable = theJob && (theJob.state === 'running' || (theJob.state === 'queued' && action === 'cancel'));
+      if (!controllable) {
         res.writeHead(409, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: '没有可控制的识别任务' }));
         return;
       }
       if (action === 'cancel') {
-        job.state = 'error';
-        job.errorStatus = 499;
-        job.errorText = '已取消';
-        console.log(`[omr] 手动取消 job=${job.id.slice(0, 8)}`);
-        killActiveEngine();
+        console.log(`[omr] 手动取消 job=${theJob.id.slice(0, 8)}${theJob.state === 'queued' ? '（排队中）' : ''}`);
+        cancelJob(theJob, '已取消');
       } else {
-        setEnginePaused(action === 'pause');
-        console.log(`[omr] ${action === 'pause' ? '暂停' : '继续'} job=${job.id.slice(0, 8)}`);
+        setJobPaused(theJob, action === 'pause');
+        console.log(`[omr] ${action === 'pause' ? '暂停' : '继续'} job=${theJob.id.slice(0, 8)}`);
       }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, paused: enginePaused }));
+      res.end(JSON.stringify({ ok: true, paused: theJob.paused }));
       return;
     }
     if (DIST_DIR && req.method === 'GET' && !req.url?.startsWith('/api')) {

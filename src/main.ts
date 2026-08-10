@@ -1121,13 +1121,17 @@ async function scanImport(file: File): Promise<void> {
     }
     const { jobId } = JSON.parse(submit.text) as { jobId: string };
     scanCtl.jobId = jobId;
-    $('scan-pause-btn').hidden = false;
     $('scan-pause-btn').textContent = '⏸';
 
-    // 识别阶段：从这里才起表（预估样本也不再混入上传耗时；暂停期间不走表）
+    // 识别阶段：从这里才起表（预估样本也不再混入上传耗时；排队/暂停期间不走表）
+    let queuedPos: number | null = null; // null = 已在跑
     bar.style.width = '0%';
     $('status').textContent = `OMR 识别中（${file.name}）…`;
     timer = setInterval(() => {
+      if (queuedPos !== null) {
+        $('scan-time').textContent = `排队中（第 ${queuedPos} 位）`;
+        return;
+      }
       if (scanCtl.paused) {
         $('scan-time').textContent = `已暂停（${Math.round(ranQuarterTicks / 4)}s）`;
         return;
@@ -1144,8 +1148,15 @@ async function scanImport(file: File): Promise<void> {
       resp = await fetch(`/api/omr/job?id=${jobId}`);
       const type = resp.headers.get('content-type') ?? '';
       if (type.includes('json')) {
-        const j = (await resp.json()) as { state?: string; paused?: boolean; error?: string };
+        const j = (await resp.json()) as { state?: string; paused?: boolean; position?: number; error?: string };
+        if (j.state === 'queued') {
+          queuedPos = j.position ?? 1;
+          $('scan-pause-btn').hidden = true; // 排队中没有可暂停的东西（取消仍可用）
+          continue;
+        }
         if (j.state === 'running') {
+          queuedPos = null;
+          $('scan-pause-btn').hidden = false;
           // 暂停状态以服务器为真源（多标签页/手滑重复点都不会失同步）
           scanCtl.paused = j.paused === true;
           $('scan-pause-btn').textContent = scanCtl.paused ? '▶' : '⏸';
