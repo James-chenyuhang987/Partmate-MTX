@@ -131,7 +131,9 @@
           <div class="card">
             <h2>曲目</h2>
             <div class="row" id="loader">
-              <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" />
+              <label class="scan-label" title="导入 MusicXML（.xml / .musicxml / .mxl）">
+                导入 MusicXML <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" hidden />
+              </label>
               <button id="sample-btn">加载示例曲目</button>
               <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
                 扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
