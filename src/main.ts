@@ -45,6 +45,7 @@ import { renderHeatmap } from './conductor/heatmap-view';
 import { DemoTrack } from './audio/demo-track';
 import { openMaskEditor } from './scan/mask-editor';
 import { estimateSeconds, pdfPageCount, type ScanSample } from './scan/estimate';
+import { scanHintHeaders } from './scan/part-hints';
 import { PitchCorrector } from './edit/pitch-corrector';
 import type { SessionFrame } from './vendor/sing-attune/session-recording';
 import { elapsedToBeat } from './vendor/sing-attune/timing';
@@ -1086,12 +1087,14 @@ function uploadFile(
   url: string,
   file: File,
   onProgress: (sentBytes: number, totalBytes: number) => void,
+  headers: Record<string, string> = {},
 ): Promise<{ ok: boolean; status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     scanCtl.xhr = xhr; // 取消按钮在上传阶段要 abort 它
     xhr.open('POST', url);
     xhr.setRequestHeader('x-filename', encodeURIComponent(file.name));
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
     xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: xhr.responseText });
     // 与 fetch 的断连报错同形，走同一个"上传中断"翻译分支
@@ -1139,7 +1142,7 @@ async function scanImport(file: File, hints?: PartHints): Promise<void> {
     const submit = await uploadFile('/api/omr', file, (sent, total) => {
       bar.style.width = `${((sent / total) * 100).toFixed(1)}%`;
       $('scan-time').textContent = `上传 ${Math.round((sent / total) * 100)}%（${mb(sent)}/${mb(total)}MB）`;
-    });
+    }, scanHintHeaders(hints));
     if (!submit.ok) {
       const detail = JSON.parse(submit.text || 'null') as { error?: string } | null;
       throw new Error(detail?.error ?? `HTTP ${submit.status}（OMR 服务没起？先 npm run omr）`);
@@ -1205,8 +1208,15 @@ async function scanImport(file: File, hints?: PartHints): Promise<void> {
       ? ` 系统检测到第 ${suspects.split(',').join('、')} 小节时值异常，校对时重点检查。`
       : '';
     const mergedCount = Number(resp.headers.get('x-merged-count') ?? 1);
+    const normalizedVocalParts = Number(resp.headers.get('x-normalized-vocal-parts') ?? 0);
+    const prunedParts = (resp.headers.get('x-pruned-parts') ?? '').split(',').filter(Boolean);
+    const normalizeWarningRaw = resp.headers.get('x-normalize-warning');
+    const normalizeWarning = normalizeWarningRaw ? decodeURIComponent(normalizeWarningRaw) : '';
     $('status').textContent = `OMR（${usedEngine}）识别完成`
       + (mergedCount > 1 ? `——引擎把谱子切成了 ${mergedCount} 段，已自动按序合并` : '')
+      + (normalizedVocalParts > 0 ? `——已整理为 ${normalizedVocalParts} 个人声谱表` : '')
+      + (prunedParts.length > 0 ? `，清理 ${prunedParts.length} 条识别残留` : '')
+      + (normalizeWarning ? `——声部整理未完成：${normalizeWarning}` : '')
       + '——请校对后再用于检测';
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

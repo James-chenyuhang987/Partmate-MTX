@@ -23,6 +23,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
 import { fixZeroDurationRests, mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
+import { normalizeVocalParts, parseVocalPartsHint } from './normalize-vocal-parts.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
 try { process.loadEnvFile(); } catch { /* 无 .env */ }
@@ -658,11 +659,27 @@ async function processOmrJob(theJob) {
       const texts = [];
       for (const p of resultPaths) texts.push(await readResultXml(p));
       const { xml: mergedXml, merged, padded } = mergeMusicXml(texts);
-      const xml = fixZeroDurationRests(mergedXml); // 零时值整小节休止会炸掉 OSMD
+      const repairedXml = fixZeroDurationRests(mergedXml); // 零时值整小节休止会炸掉 OSMD
       mergedCount = merged;
       if (merged > 1) {
         console.warn(`[omr] 合并 ${merged}/${resultPaths.length} 段`
           + (padded > 0 ? `，声部数不一致处垫了 ${padded} 个休止小节` : ''));
+      }
+      let xml = repairedXml;
+      if (theJob.vocalParts !== null) {
+        try {
+          const normalized = normalizeVocalParts(repairedXml, theJob.vocalParts);
+          xml = normalized.xml;
+          theJob.normalizedVocalParts = normalized.vocalPartsAfter;
+          theJob.prunedPartIds = normalized.removedPartIds;
+          theJob.mergedPartIds = normalized.mergedPartIds;
+          console.log(`[omr] 声部整理 ${normalized.vocalPartsBefore} → ${normalized.vocalPartsAfter}`
+            + (normalized.removedPartIds.length > 0 ? `，清理 ${normalized.removedPartIds.join(',')}` : '')
+            + (normalized.mergedPartIds.length > 0 ? `，并入 ${normalized.mergedPartIds.join(',')}` : ''));
+        } catch (err) {
+          theJob.normalizeWarning = String(err?.message ?? err).slice(0, 180);
+          console.warn(`[omr] 声部整理失败，返回原识别结果：${theJob.normalizeWarning}`);
+        }
       }
       suspects = suspectMeasures(xml);
       payload = Buffer.from(xml, 'utf8');
@@ -769,6 +786,7 @@ const server = createServer(async (req, res) => {
         lastPollAt: Date.now(), // 弃单看门狗/清扫器：多久没人来问了
         engine,
         filename,
+        vocalParts: parseVocalPartsHint(req.headers['x-vocal-parts']),
         body,
         children: new Set(),
         paused: false,
@@ -813,13 +831,22 @@ const server = createServer(async (req, res) => {
         res.end(JSON.stringify({ state: 'error', error: theJob.errorText }));
         return;
       }
-      res.writeHead(200, {
+      const resultHeaders = {
         'content-type': 'application/octet-stream',
         'x-result-ext': theJob.resultExt,
         'x-engine': theJob.engine,
         'x-suspect-measures': theJob.suspects.join(','),
         'x-merged-count': String(theJob.mergedCount ?? 1),
-      });
+      };
+      if (theJob.normalizedVocalParts) {
+        resultHeaders['x-normalized-vocal-parts'] = String(theJob.normalizedVocalParts);
+        resultHeaders['x-pruned-parts'] = (theJob.prunedPartIds ?? []).join(',');
+        resultHeaders['x-merged-parts'] = (theJob.mergedPartIds ?? []).join(',');
+      }
+      if (theJob.normalizeWarning) {
+        resultHeaders['x-normalize-warning'] = encodeURIComponent(theJob.normalizeWarning);
+      }
+      res.writeHead(200, resultHeaders);
       res.end(theJob.resultData);
       return;
     }
