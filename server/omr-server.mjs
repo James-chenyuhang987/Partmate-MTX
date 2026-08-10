@@ -231,6 +231,23 @@ function friendlyEngineError(err) {
   return null;
 }
 
+/** 并行页数：4 核 VPS 留一个核给系统/node；每个 JVM 约 900MB，内存也刚好 */
+const PAGE_PARALLELISM = Number(process.env.OMR_PAGE_PARALLELISM ?? 3);
+
+/** 多页 PDF 拆成单页文件；单页/非 PDF/无 pdfseparate 时返回空数组（走整本路径）。 */
+async function splitPdfPages(input, outDir) {
+  if (extname(input).toLowerCase() !== '.pdf') return [];
+  const pagesDir = join(outDir, 'pages');
+  try {
+    await execFileP('mkdir', ['-p', pagesDir]);
+    await execFileP('pdfseparate', [input, join(pagesDir, 'page-%03d.pdf')], { timeout: 60_000 });
+  } catch {
+    return []; // 拆不了（无 poppler/加密 PDF）：整本串行照跑
+  }
+  const files = (await readdir(pagesDir)).filter((f) => f.endsWith('.pdf')).sort();
+  return files.length > 1 ? files.map((f) => join(pagesDir, f)) : [];
+}
+
 async function runEngine(engine, inputPath, outDir) {
   if (engine === 'mock') {
     const cmd = process.env.OMR_CMD.replaceAll('{in}', inputPath).replaceAll('{outdir}', outDir);
@@ -240,18 +257,42 @@ async function runEngine(engine, inputPath, outDir) {
   const input = await prepareInput(engine, inputPath, outDir);
   if (engine === 'audiveris') {
     const bin = await findAudiveris();
-    await execFileP(bin, [
+    const argsFor = (file) => [
       '-batch', '-export', '-output', outDir,
       // 歌词 OCR：简中 + 英文（需要 tessdata，容器里已带；本机没装则自动忽略）
       '-constant', 'org.audiveris.omr.text.Language.defaultSpecification=chi_sim+eng',
-      // 关掉"首行缩进=新乐章"检测：它把一首歌切成 mvt1/mvt2/…（各段声部数
-      // 还常不一致）。我们只处理单曲，切段有百害而无一利；万一还切（如
-      // 页间空隙触发），下游 mergeMusicXml 兜底
+      // 关掉"首行缩进=新乐章"检测：引擎按语义乱切（各段声部数还不一致）。
+      // 注意与下面的"按页拆"区分：页边界是我们自己控制的物理切分
       '-constant', 'org.audiveris.omr.sheet.ProcessingSwitches.indentations=false',
-      // 多核并行（默认关，只吃 1 个多核）：多页 PDF 各页可并行流水线
+      // 页内子步骤并行（默认关）；页间并行靠下面的按页拆
       '-constant', 'org.audiveris.omr.util.OmrExecutors.defaultParallelism=true',
-      input,
-    ], { timeout: EXEC_TIMEOUT_MS });
+      file,
+    ];
+
+    // 多页 PDF 按页拆开并行识别：Audiveris 页间流水线是串行的（实测整机
+    // 只吃 ~40% CPU），拆页开多实例才能吃满多核；产物由 mergeMusicXml
+    // 按声部特征拼回（页边界切分正是它的用武之地）
+    const pages = await splitPdfPages(input, outDir);
+    if (pages.length <= 1) {
+      await execWatched(bin, argsFor(input), { timeout: EXEC_TIMEOUT_MS });
+      return;
+    }
+    const errors = [];
+    let next = 0;
+    const worker = async () => {
+      for (;;) {
+        const mine = next++;
+        if (mine >= pages.length) return;
+        try {
+          await execWatched(bin, argsFor(pages[mine]), { timeout: EXEC_TIMEOUT_MS });
+        } catch (err) {
+          errors.push(err); // 单页失败（封面页/插图页很正常）不拖垮整本
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PAGE_PARALLELISM, pages.length) }, worker));
+    if (errors.length === pages.length) throw errors[0]; // 全军覆没才算失败
+    if (errors.length > 0) console.warn(`[omr] ${errors.length}/${pages.length} 页识别失败（已跳过）`);
     return;
   }
   if (engine === 'homr') {
@@ -444,8 +485,8 @@ let busy = false;
 /** 当前/最近一个识别任务（单飞：同一时刻只有一个） */
 let job = null;
 
-/** 正在跑的引擎子进程（弃单看门狗要杀的就是它） */
-let activeChild = null;
+/** 正在跑的引擎子进程们（拆页并行会同时有多个；弃单看门狗要杀的就是它们） */
+const activeChildren = new Set();
 
 /**
  * 引擎专用 exec：spawn + detached 让引擎自成进程组——取消/超时必须杀整组，
@@ -456,7 +497,7 @@ let activeChild = null;
 function execWatched(file, args, { timeout } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    activeChild = child;
+    activeChildren.add(child);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
@@ -467,7 +508,7 @@ function execWatched(file, args, { timeout } = {}) {
     child.on('error', reject);
     child.on('close', (code, signal) => {
       if (timer) clearTimeout(timer);
-      if (activeChild === child) activeChild = null;
+      activeChildren.delete(child);
       if (code === 0) {
         resolvePromise({ stdout, stderr });
         return;
@@ -487,9 +528,9 @@ function killGroup(child) {
   }
 }
 
-/** 杀掉正在跑的引擎（整个进程组）。 */
+/** 杀掉正在跑的所有引擎实例（各自整个进程组）。 */
 function killActiveEngine() {
-  if (activeChild) killGroup(activeChild);
+  for (const child of activeChildren) killGroup(child);
 }
 
 /**
@@ -563,6 +604,12 @@ async function processOmrJob(theJob, engine, filename, body) {
     theJob.suspects = suspects;
     theJob.mergedCount = mergedCount;
     theJob.state = 'done';
+    // 最近一次识别产物留档（data 卷，重建容器不丢）：前端渲染崩溃时
+    // 没有它就无法事后拿到出事的 XML（任务表在内存里，临时目录已清）
+    try {
+      await execFileP('mkdir', ['-p', DATA_DIR]);
+      await writeFile(join(DATA_DIR, `last-scan${ext}`), payload);
+    } catch { /* 留档失败不影响任务 */ }
   } catch (err) {
     if (theJob.state !== 'error') {
       theJob.state = 'error';
