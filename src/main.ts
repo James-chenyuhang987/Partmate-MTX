@@ -1045,7 +1045,16 @@ function recordScanSample(engine: string, sample: ScanSample): void {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** 上传体积上限：Cloudflare 免费版 100MB，留点余量（nginx 同步设了 100m） */
+const MAX_UPLOAD_MB = 95;
+
 async function scanImport(file: File): Promise<void> {
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+    $('status').textContent =
+      `文件太大（${Math.round(file.size / 1024 / 1024)}MB，上限 ${MAX_UPLOAD_MB}MB）——`
+      + 'PDF 请拆页或压缩后再导入';
+    return;
+  }
   // 按文件规模预估：PDF 数页数，图片恒为 1 单位（识别前都归一到 2600px）
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   const units = isPdf ? pdfPageCount(new Uint8Array(await file.arrayBuffer())) : 1;
@@ -1112,7 +1121,11 @@ async function scanImport(file: File): Promise<void> {
       + (mergedCount > 1 ? `——引擎把谱子切成了 ${mergedCount} 段，已自动按序合并` : '')
       + '——请校对后再用于检测';
   } catch (err) {
-    $('status').textContent = `扫描导入失败：${err instanceof Error ? err.message : err}`;
+    // fetch 网络层断连（如代理掐掉超大 body）只会抛 "Failed to fetch"，翻译成人话
+    const msg = err instanceof Error ? err.message : String(err);
+    $('status').textContent = /failed to fetch|load failed|networkerror/i.test(msg)
+      ? `扫描导入失败：上传中断（文件 ${Math.round(file.size / 1024 / 1024)}MB）——网络不稳或文件过大，可压缩后重试`
+      : `扫描导入失败：${msg}`;
   } finally {
     clearInterval(timer);
     bar.style.width = '100%';
