@@ -1048,6 +1048,14 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** 上传体积上限：Cloudflare 免费版 100MB，留点余量（nginx 同步设了 100m） */
 const MAX_UPLOAD_MB = 95;
 
+/** 扫描任务的控制状态（暂停/取消按钮与 scanImport 共享；单飞任务，一份就够） */
+const scanCtl = {
+  xhr: null as XMLHttpRequest | null,
+  jobId: '',
+  paused: false,
+  cancelled: false,
+};
+
 /** POST 文件并回报真实上传进度（fetch 拿不到 upload progress，只能 XHR）。 */
 function uploadFile(
   url: string,
@@ -1056,6 +1064,7 @@ function uploadFile(
 ): Promise<{ ok: boolean; status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    scanCtl.xhr = xhr; // 取消按钮在上传阶段要 abort 它
     xhr.open('POST', url);
     xhr.setRequestHeader('x-filename', encodeURIComponent(file.name));
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
@@ -1091,11 +1100,16 @@ async function scanImport(file: File): Promise<void> {
   const bar = $('scan-bar');
   $('scan-progress').hidden = false;
   bar.style.width = '0%';
+  scanCtl.xhr = null;
+  scanCtl.jobId = '';
+  scanCtl.paused = false;
+  scanCtl.cancelled = false;
+  $('scan-pause-btn').hidden = true; // 上传阶段只有取消
   const mb = (b: number): string => (b / 1024 / 1024).toFixed(1);
   $('scan-time').textContent = `上传 0%（0/${mb(file.size)}MB）`;
   $('status').textContent = `上传中（${file.name}）…`;
   let timer: ReturnType<typeof setInterval> | null = null;
-  let scanStartedAt = 0;
+  let ranQuarterTicks = 0; // 识别阶段的计时（暂停期间不累计）
   try {
     const submit = await uploadFile('/api/omr', file, (sent, total) => {
       bar.style.width = `${((sent / total) * 100).toFixed(1)}%`;
@@ -1106,13 +1120,20 @@ async function scanImport(file: File): Promise<void> {
       throw new Error(detail?.error ?? `HTTP ${submit.status}（OMR 服务没起？先 npm run omr）`);
     }
     const { jobId } = JSON.parse(submit.text) as { jobId: string };
+    scanCtl.jobId = jobId;
+    $('scan-pause-btn').hidden = false;
+    $('scan-pause-btn').textContent = '⏸';
 
-    // 识别阶段：从这里才起表（预估样本也不再混入上传耗时）
-    scanStartedAt = performance.now();
+    // 识别阶段：从这里才起表（预估样本也不再混入上传耗时；暂停期间不走表）
     bar.style.width = '0%';
     $('status').textContent = `OMR 识别中（${file.name}）…`;
     timer = setInterval(() => {
-      const sec = (performance.now() - scanStartedAt) / 1000;
+      if (scanCtl.paused) {
+        $('scan-time').textContent = `已暂停（${Math.round(ranQuarterTicks / 4)}s）`;
+        return;
+      }
+      ranQuarterTicks++;
+      const sec = ranQuarterTicks / 4;
       bar.style.width = `${Math.min(95, (sec / estimateS) * 100).toFixed(1)}%`;
       $('scan-time').textContent = `识别 ${Math.round(sec)}s / 预计约 ${estimateS}s${unitsText}`;
     }, 250);
@@ -1123,8 +1144,13 @@ async function scanImport(file: File): Promise<void> {
       resp = await fetch(`/api/omr/job?id=${jobId}`);
       const type = resp.headers.get('content-type') ?? '';
       if (type.includes('json')) {
-        const j = (await resp.json()) as { state?: string; error?: string };
-        if (j.state === 'running') continue;
+        const j = (await resp.json()) as { state?: string; paused?: boolean; error?: string };
+        if (j.state === 'running') {
+          // 暂停状态以服务器为真源（多标签页/手滑重复点都不会失同步）
+          scanCtl.paused = j.paused === true;
+          $('scan-pause-btn').textContent = scanCtl.paused ? '▶' : '⏸';
+          continue;
+        }
         throw new Error(j.error ?? `识别失败（HTTP ${resp.status}）`);
       }
       if (!resp.ok) throw new Error(`识别失败（HTTP ${resp.status}）`);
@@ -1133,7 +1159,7 @@ async function scanImport(file: File): Promise<void> {
 
     const ext = resp.headers.get('x-result-ext') ?? '.musicxml';
     const usedEngine = resp.headers.get('x-engine') ?? engine;
-    recordScanSample(usedEngine, { units, sec: (performance.now() - scanStartedAt) / 1000 });
+    recordScanSample(usedEngine, { units, sec: ranQuarterTicks / 4 });
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
     await loadScore(new File([blob], name), true);
@@ -1147,13 +1173,20 @@ async function scanImport(file: File): Promise<void> {
       + (mergedCount > 1 ? `——引擎把谱子切成了 ${mergedCount} 段，已自动按序合并` : '')
       + '——请校对后再用于检测';
   } catch (err) {
-    // fetch 网络层断连（如代理掐掉超大 body）只会抛 "Failed to fetch"，翻译成人话
     const msg = err instanceof Error ? err.message : String(err);
-    $('status').textContent = /failed to fetch|load failed|networkerror/i.test(msg)
-      ? `扫描导入失败：上传中断（文件 ${Math.round(file.size / 1024 / 1024)}MB）——网络不稳或文件过大，可压缩后重试`
-      : `扫描导入失败：${msg}`;
+    if (scanCtl.cancelled || msg === '已取消') {
+      $('status').textContent = '已取消识别';
+    } else {
+      // fetch 网络层断连（如代理掐掉超大 body）只会抛 "Failed to fetch"，翻译成人话
+      $('status').textContent = /failed to fetch|load failed|networkerror/i.test(msg)
+        ? `扫描导入失败：上传中断（文件 ${Math.round(file.size / 1024 / 1024)}MB）——网络不稳或文件过大，可压缩后重试`
+        : `扫描导入失败：${msg}`;
+    }
   } finally {
     if (timer !== null) clearInterval(timer);
+    scanCtl.xhr = null;
+    scanCtl.jobId = '';
+    $('scan-pause-btn').hidden = true;
     bar.style.width = '100%';
     setTimeout(() => {
       $('scan-progress').hidden = true;
@@ -1161,6 +1194,28 @@ async function scanImport(file: File): Promise<void> {
     }, 400); // 跳满停留一下再收
   }
 }
+
+// 扫描任务的暂停/取消（单飞任务，控制当前 scanCtl 指向的那一单）
+$('scan-pause-btn').addEventListener('click', () => {
+  void (async () => {
+    if (!scanCtl.jobId) return;
+    const action = scanCtl.paused ? 'resume' : 'pause';
+    try {
+      const r = await fetch(`/api/omr/${action}?id=${scanCtl.jobId}`, { method: 'POST' });
+      const { paused } = (await r.json()) as { paused?: boolean };
+      scanCtl.paused = paused === true;
+      $('scan-pause-btn').textContent = scanCtl.paused ? '▶' : '⏸';
+    } catch { /* 网络抖动：下次轮询会把状态纠正回来 */ }
+  })();
+});
+$('scan-cancel-btn').addEventListener('click', () => {
+  scanCtl.cancelled = true;
+  if (scanCtl.jobId) {
+    void fetch(`/api/omr/cancel?id=${scanCtl.jobId}`, { method: 'POST' }).catch(() => {});
+  } else {
+    scanCtl.xhr?.abort(); // 还在上传：直接掐断
+  }
+});
 
 // ── 范唱音频上传/切换 ─────────────────────────────────────────────────────────
 $<HTMLInputElement>('demo-input').addEventListener('change', (e) => {

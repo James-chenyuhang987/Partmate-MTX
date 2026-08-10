@@ -281,6 +281,7 @@ async function runEngine(engine, inputPath, outDir) {
     let next = 0;
     const worker = async () => {
       for (;;) {
+        if (engineCancelled) return; // 取消/弃单后不再领新页（否则杀了也白杀）
         const mine = next++;
         if (mine >= pages.length) return;
         try {
@@ -494,17 +495,29 @@ const activeChildren = new Set();
  * （实测：execFile 会忽略 detached 选项，组杀 ESRCH，必须用 spawn）。
  * 错误对象带 stdout/stderr/message，与 execFileP 同形（friendlyEngineError 靠它们）。
  */
+/** 引擎暂停/取消标志（单飞任务，全局即可）。 */
+let enginePaused = false;
+let engineCancelled = false;
+
 function execWatched(file, args, { timeout } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     activeChildren.add(child);
+    if (enginePaused) signalGroup(child, 'SIGSTOP'); // 暂停中启动的实例立即冻结
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
-    const timer = timeout
-      ? setTimeout(() => killGroup(child), timeout)
-      : null;
+    // 暂停期间不计入超时：到点时若在暂停就顺延一个周期
+    let timer = null;
+    const armTimeout = () => {
+      if (!timeout) return;
+      timer = setTimeout(() => {
+        if (enginePaused) armTimeout();
+        else killGroup(child);
+      }, timeout);
+    };
+    armTimeout();
     child.on('error', reject);
     child.on('close', (code, signal) => {
       if (timer) clearTimeout(timer);
@@ -520,17 +533,29 @@ function execWatched(file, args, { timeout } = {}) {
   });
 }
 
-function killGroup(child) {
+/** 给引擎进程组发信号（组已散就退回单发）。 */
+function signalGroup(child, sig) {
   try {
-    process.kill(-child.pid, 'SIGKILL'); // 负 pid = 进程组
+    process.kill(-child.pid, sig); // 负 pid = 进程组
   } catch {
-    child.kill('SIGKILL'); // 组已散：退回单杀
+    try { child.kill(sig); } catch { /* 进程已退出 */ }
   }
 }
 
-/** 杀掉正在跑的所有引擎实例（各自整个进程组）。 */
+function killGroup(child) {
+  signalGroup(child, 'SIGKILL');
+}
+
+/** 杀掉正在跑的所有引擎实例（各自整个进程组），并阻止拆页 worker 领新页。 */
 function killActiveEngine() {
+  engineCancelled = true;
   for (const child of activeChildren) killGroup(child);
+}
+
+/** 暂停/继续所有引擎实例（SIGSTOP 冻结，不占 CPU；SIGCONT 原地继续）。 */
+function setEnginePaused(paused) {
+  enginePaused = paused;
+  for (const child of activeChildren) signalGroup(child, paused ? 'SIGSTOP' : 'SIGCONT');
 }
 
 /**
@@ -541,6 +566,8 @@ const CANCEL_AFTER_MS = Number(process.env.OMR_CANCEL_MS ?? 3 * 60 * 1000);
 
 /** 后台跑完整识别流程，结果/错误写回 job；busy 在这里释放。 */
 async function processOmrJob(theJob, engine, filename, body) {
+  enginePaused = false;
+  engineCancelled = false;
   const safeExt = extname(filename).toLowerCase() || '.png';
   const work = await mkdtemp(join(tmpdir(), 'partmate-omr-'));
   // 用户关了网页就没人再轮询——别让 Audiveris 空烧 CPU、占着单飞坑位
@@ -720,7 +747,11 @@ const server = createServer(async (req, res) => {
       job.lastPollAt = Date.now();
       if (job.state === 'running') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ state: 'running', elapsedS: Math.round((Date.now() - job.startedAt) / 1000) }));
+        res.end(JSON.stringify({
+          state: 'running',
+          paused: enginePaused,
+          elapsedS: Math.round((Date.now() - job.startedAt) / 1000),
+        }));
         return;
       }
       if (job.state === 'error') {
@@ -736,6 +767,29 @@ const server = createServer(async (req, res) => {
         'x-merged-count': String(job.mergedCount ?? 1),
       });
       res.end(job.resultData);
+      return;
+    }
+    // 识别任务的配套控制：暂停（SIGSTOP 冻结引擎，不烧 CPU）/ 继续 / 取消
+    if (req.method === 'POST' && /^\/api\/omr\/(pause|resume|cancel)(\?|$)/.test(req.url ?? '')) {
+      const action = req.url.match(/^\/api\/omr\/(\w+)/)[1];
+      const id = new URL(req.url, 'http://x').searchParams.get('id');
+      if (!job || job.id !== id || job.state !== 'running') {
+        res.writeHead(409, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '没有可控制的识别任务' }));
+        return;
+      }
+      if (action === 'cancel') {
+        job.state = 'error';
+        job.errorStatus = 499;
+        job.errorText = '已取消';
+        console.log(`[omr] 手动取消 job=${job.id.slice(0, 8)}`);
+        killActiveEngine();
+      } else {
+        setEnginePaused(action === 'pause');
+        console.log(`[omr] ${action === 'pause' ? '暂停' : '继续'} job=${job.id.slice(0, 8)}`);
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, paused: enginePaused }));
       return;
     }
     if (DIST_DIR && req.method === 'GET' && !req.url?.startsWith('/api')) {
