@@ -2,11 +2,16 @@
  * 多段 MusicXML 合并（治 Audiveris 把长谱切成多个"乐章"的坑）。
  *
  * Audiveris 遇到排版上像"新起一段"的地方会把一本书切成 mvt1/mvt2/…
- * 多个导出文件——用户的 100 小节谱子于是只剩第一段。这里按自然序把
- * 各段的小节逐声部拼回去，并全曲重新编号小节。
+ * 多个导出文件——用户的 100 小节谱子于是只剩第一段。这里把各段的
+ * 小节逐声部拼回去，并全曲重新编号小节。
  *
- * 文本级手术（Audiveris 输出机器生成、结构规整），声部按文档顺序对位；
- * 任何一段的声部数对不上就放弃合并、退回只用第一段（宁可少不可错）。
+ * 各段的声部数经常不一致（钢琴前奏段只有 Piano、某段多认出一条谱表），
+ * 按文档位置硬对齐必错。改为按声部"特征"跨段配对——(声部名, 谱表数,
+ * 首个谱号序列)——配不上的位置用整小节休止符垫齐，保证所有声部的
+ * 小节数相同、时间轴对齐。新出现的声部特征追加为新声部（前缀垫休止）。
+ *
+ * 文本级手术（Audiveris 输出机器生成、结构规整）。反正 OMR 结果必须
+ * 人工校对，宁可多垫休止，不可错拼声部或丢小节。
  */
 
 /** mvt2 排在 mvt10 前面的自然序 */
@@ -17,9 +22,9 @@ export function naturalSort(paths) {
 }
 
 function extractParts(xml) {
-  return [...xml.matchAll(/<part\s+[^>]*>([\s\S]*?)<\/part>/g)].map((m) => ({
-    full: m[0],
-    inner: m[1],
+  return [...xml.matchAll(/<part\s+[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/part>/g)].map((m) => ({
+    id: m[1],
+    inner: m[2],
   }));
 }
 
@@ -34,35 +39,111 @@ function renumber(measures) {
   );
 }
 
+/** part-list 里的 <score-part>，按 id 建索引（配声部名用）。 */
+function extractScoreParts(xml) {
+  const map = new Map();
+  for (const m of xml.matchAll(/<score-part\s+[^>]*id="([^"]+)"[^>]*>[\s\S]*?<\/score-part>/g)) {
+    map.set(m[1], m[0]);
+  }
+  return map;
+}
+
+/** 跨段合并会撞 id（每个文件都从 P1 编起）——乐器引用一并剥掉，单乐器声部无损。 */
+function stripInstrumentRefs(xml) {
+  return xml
+    .replace(/<score-instrument[\s\S]*?<\/score-instrument>/g, '')
+    .replace(/<midi-device[^>]*\/>|<midi-device[\s\S]*?<\/midi-device>/g, '')
+    .replace(/<midi-instrument[\s\S]*?<\/midi-instrument>/g, '')
+    .replace(/<instrument\s+[^>]*\/>/g, '');
+}
+
+/** 声部特征：跨段认"同一个声部"的依据。 */
+function partSignature(scorePartXml, partInner) {
+  const name = (scorePartXml?.match(/<part-name[^>]*>([\s\S]*?)<\/part-name>/)?.[1] ?? '')
+    .trim().toLowerCase();
+  const staves = partInner.match(/<staves>(\d+)<\/staves>/)?.[1] ?? '1';
+  const firstMeasure = partInner.match(/<measure[^>]*>[\s\S]*?<\/measure>/)?.[0] ?? '';
+  const clefs = [...firstMeasure.matchAll(/<sign>([A-Za-z]+)<\/sign>/g)].map((m) => m[1]).join('+');
+  return `${name}|${staves}|${clefs}`;
+}
+
+/** 整小节休止（自带 divisions=1，不污染后续段自己声明的 divisions）。 */
+function restMeasure(time) {
+  const quarters = Math.max(1, Math.round((time.beats * 4) / time.beatType));
+  return '<measure number="0"><attributes><divisions>1</divisions></attributes>'
+    + `<note><rest measure="yes"/><duration>${quarters}</duration><voice>1</voice></note></measure>`;
+}
+
 /**
  * @param {string[]} xmlTexts 按乐章顺序的各段 MusicXML 文本
- * @returns {{ xml: string, merged: number }} 合并结果与实际并入的段数
+ * @returns {{ xml: string, merged: number, padded: number }}
+ *   合并结果、实际并入的段数、垫入的休止小节总数
  */
 export function mergeMusicXml(xmlTexts) {
   if (xmlTexts.length === 0) throw new Error('没有可合并的内容');
-  if (xmlTexts.length === 1) return { xml: xmlTexts[0], merged: 1 };
+  if (xmlTexts.length === 1) return { xml: xmlTexts[0], merged: 1, padded: 0 };
 
-  const base = xmlTexts[0];
-  const baseParts = extractParts(base);
-  const partCount = baseParts.length;
-  if (partCount === 0) return { xml: base, merged: 1 };
+  /** @type {Array<{ sig: string, scorePart: string, measures: string[] }>} */
+  const slots = [];
+  let total = 0; // 目前每个声部应有的小节数
+  let merged = 0;
+  let padded = 0;
+  let time = { beats: 4, beatType: 4 }; // 垫休止用的拍号，逐段随谱更新
 
-  // 逐声部收集全部小节
-  const measuresPerPart = baseParts.map((p) => extractMeasures(p.inner));
-  let merged = 1;
-  for (const text of xmlTexts.slice(1)) {
+  for (const text of xmlTexts) {
+    const scoreParts = extractScoreParts(text);
     const parts = extractParts(text);
-    if (parts.length !== partCount) break; // 声部数对不上：后面的段不可信，就此打住
-    parts.forEach((p, i) => measuresPerPart[i].push(...extractMeasures(p.inner)));
+    if (parts.length === 0) continue; // 空段（识别失败页）跳过
+
+    const t = text.match(/<beats>(\d+)<\/beats>[\s\S]*?<beat-type>(\d+)<\/beat-type>/);
+    if (t) time = { beats: Number(t[1]), beatType: Number(t[2]) };
+    // ponytail: 拍号取段首、段内变拍不跟——垫的休止本就是占位，校对兜底
+
+    // 特征配对：每个声部找第一个特征相同且本段未占用的槽；找不到就开新槽
+    const taken = new Set();
+    const assign = new Map(); // slotIndex → measures
+    for (const p of parts) {
+      const sig = partSignature(scoreParts.get(p.id), p.inner);
+      let idx = slots.findIndex((s, i) => !taken.has(i) && s.sig === sig);
+      if (idx === -1) {
+        idx = slots.length;
+        // 新声部：前面各段的位置垫整小节休止
+        const prefix = Array.from({ length: total }, () => restMeasure(time));
+        padded += total;
+        slots.push({
+          sig,
+          scorePart: stripInstrumentRefs(scoreParts.get(p.id) ?? `<score-part id="X"><part-name></part-name></score-part>`),
+          measures: prefix,
+        });
+      }
+      taken.add(idx);
+      assign.set(idx, extractMeasures(stripInstrumentRefs(p.inner)));
+    }
+
+    const segCount = Math.max(...[...assign.values()].map((m) => m.length));
+    slots.forEach((slot, i) => {
+      const real = assign.get(i) ?? [];
+      slot.measures.push(...real);
+      const short = segCount - real.length; // 本段没这个声部（或小节偏少）→ 垫齐
+      if (short > 0) {
+        slot.measures.push(...Array.from({ length: short }, () => restMeasure(time)));
+        padded += short;
+      }
+    });
+    total += segCount;
     merged++;
   }
-  if (merged === 1) return { xml: base, merged: 1 };
 
-  // 用第一段当骨架，替换每个 part 的小节序列（重新编号）
-  let out = base;
-  baseParts.forEach((p, i) => {
-    const openTag = p.full.slice(0, p.full.indexOf('>') + 1);
-    out = out.replace(p.full, `${openTag}${renumber(measuresPerPart[i]).join('')}</part>`);
-  });
-  return { xml: out, merged };
+  if (merged <= 1 || slots.length === 0) return { xml: xmlTexts[0], merged: Math.max(1, merged), padded: 0 };
+
+  // 以第一段的文档头当骨架，part-list 与各 part 全部重建（id 统一为 S1..Sn）
+  const base = xmlTexts[0];
+  const head = base.slice(0, base.search(/<part-list[\s>]/));
+  const partList = '<part-list>'
+    + slots.map((s, i) => s.scorePart.replace(/(<score-part\s+[^>]*id=")[^"]*(")/, `$1S${i + 1}$2`)).join('')
+    + '</part-list>';
+  const bodies = slots
+    .map((s, i) => `<part id="S${i + 1}">${renumber(s.measures).join('')}</part>`)
+    .join('');
+  return { xml: `${head}${partList}${bodies}</score-partwise>`, merged, padded };
 }

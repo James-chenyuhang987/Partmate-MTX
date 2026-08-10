@@ -243,6 +243,10 @@ async function runEngine(engine, inputPath, outDir) {
       '-batch', '-export', '-output', outDir,
       // 歌词 OCR：简中 + 英文（需要 tessdata，容器里已带；本机没装则自动忽略）
       '-constant', 'org.audiveris.omr.text.Language.defaultSpecification=chi_sim+eng',
+      // 关掉"首行缩进=新乐章"检测：它把一首歌切成 mvt1/mvt2/…（各段声部数
+      // 还常不一致）。我们只处理单曲，切段有百害而无一利；万一还切（如
+      // 页间空隙触发），下游 mergeMusicXml 兜底
+      '-constant', 'org.audiveris.omr.sheet.ProcessingSwitches.indentations=false',
       input,
     ], { timeout: EXEC_TIMEOUT_MS });
     return;
@@ -474,10 +478,11 @@ async function processOmrJob(theJob, engine, filename, body) {
     try {
       const texts = [];
       for (const p of resultPaths) texts.push(await readResultXml(p));
-      const { xml, merged } = mergeMusicXml(texts);
+      const { xml, merged, padded } = mergeMusicXml(texts);
       mergedCount = merged;
-      if (merged < resultPaths.length) {
-        console.warn(`[omr] 输出 ${resultPaths.length} 段，仅合并前 ${merged} 段（声部数不一致）`);
+      if (merged > 1) {
+        console.warn(`[omr] 合并 ${merged}/${resultPaths.length} 段`
+          + (padded > 0 ? `，声部数不一致处垫了 ${padded} 个休止小节` : ''));
       }
       suspects = suspectMeasures(xml);
       payload = Buffer.from(xml, 'utf8');
