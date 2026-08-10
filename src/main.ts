@@ -1048,6 +1048,25 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** 上传体积上限：Cloudflare 免费版 100MB，留点余量（nginx 同步设了 100m） */
 const MAX_UPLOAD_MB = 95;
 
+/** POST 文件并回报真实上传进度（fetch 拿不到 upload progress，只能 XHR）。 */
+function uploadFile(
+  url: string,
+  file: File,
+  onProgress: (sentBytes: number, totalBytes: number) => void,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('x-filename', encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: xhr.responseText });
+    // 与 fetch 的断连报错同形，走同一个"上传中断"翻译分支
+    xhr.onerror = () => reject(new TypeError('Failed to fetch'));
+    xhr.onabort = () => reject(new TypeError('Failed to fetch'));
+    xhr.send(file);
+  });
+}
+
 async function scanImport(file: File): Promise<void> {
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
     $('status').textContent =
@@ -1067,29 +1086,36 @@ async function scanImport(file: File): Promise<void> {
   const estimateS = estimateSeconds(loadScanSamples(engine), units, ENGINE_ESTIMATE_S[engine] ?? 60);
   const unitsText = units > 1 ? `（${units} 页）` : '';
 
+  // 两段式进度：先"上传"（XHR 真实字节数），后"识别"（按历史样本估时）。
+  // 慢网络上传 19MB 要好几分钟，混成一根"识别预计 40s"的条只会让人以为卡死。
   const bar = $('scan-bar');
   $('scan-progress').hidden = false;
   bar.style.width = '0%';
-  const startedAt = performance.now();
-  const timer = setInterval(() => {
-    const sec = (performance.now() - startedAt) / 1000;
-    bar.style.width = `${Math.min(95, (sec / estimateS) * 100).toFixed(1)}%`;
-    $('scan-time').textContent = `${Math.round(sec)}s / 预计约 ${estimateS}s${unitsText}`;
-  }, 250);
-  $('status').textContent = `OMR 识别中（${file.name}）…`;
+  const mb = (b: number): string => (b / 1024 / 1024).toFixed(1);
+  $('scan-time').textContent = `上传 0%（0/${mb(file.size)}MB）`;
+  $('status').textContent = `上传中（${file.name}）…`;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let scanStartedAt = 0;
   try {
-    // 提交任务（立即返回）+ 轮询取结果：每个请求都是秒级，
-    // 多页 PDF 不会再撞 Cloudflare 的 ~100s 代理超时（HTTP 524）
-    const submit = await fetch('/api/omr', {
-      method: 'POST',
-      body: file,
-      headers: { 'x-filename': encodeURIComponent(file.name) },
+    const submit = await uploadFile('/api/omr', file, (sent, total) => {
+      bar.style.width = `${((sent / total) * 100).toFixed(1)}%`;
+      $('scan-time').textContent = `上传 ${Math.round((sent / total) * 100)}%（${mb(sent)}/${mb(total)}MB）`;
     });
     if (!submit.ok) {
-      const detail = (await submit.json().catch(() => null)) as { error?: string } | null;
+      const detail = JSON.parse(submit.text || 'null') as { error?: string } | null;
       throw new Error(detail?.error ?? `HTTP ${submit.status}（OMR 服务没起？先 npm run omr）`);
     }
-    const { jobId } = (await submit.json()) as { jobId: string };
+    const { jobId } = JSON.parse(submit.text) as { jobId: string };
+
+    // 识别阶段：从这里才起表（预估样本也不再混入上传耗时）
+    scanStartedAt = performance.now();
+    bar.style.width = '0%';
+    $('status').textContent = `OMR 识别中（${file.name}）…`;
+    timer = setInterval(() => {
+      const sec = (performance.now() - scanStartedAt) / 1000;
+      bar.style.width = `${Math.min(95, (sec / estimateS) * 100).toFixed(1)}%`;
+      $('scan-time').textContent = `识别 ${Math.round(sec)}s / 预计约 ${estimateS}s${unitsText}`;
+    }, 250);
 
     let resp: Response;
     for (;;) {
@@ -1107,7 +1133,7 @@ async function scanImport(file: File): Promise<void> {
 
     const ext = resp.headers.get('x-result-ext') ?? '.musicxml';
     const usedEngine = resp.headers.get('x-engine') ?? engine;
-    recordScanSample(usedEngine, { units, sec: (performance.now() - startedAt) / 1000 });
+    recordScanSample(usedEngine, { units, sec: (performance.now() - scanStartedAt) / 1000 });
     const blob = await resp.blob();
     const name = file.name.replace(/\.[^.]+$/, '') + ext;
     await loadScore(new File([blob], name), true);
@@ -1127,7 +1153,7 @@ async function scanImport(file: File): Promise<void> {
       ? `扫描导入失败：上传中断（文件 ${Math.round(file.size / 1024 / 1024)}MB）——网络不稳或文件过大，可压缩后重试`
       : `扫描导入失败：${msg}`;
   } finally {
-    clearInterval(timer);
+    if (timer !== null) clearInterval(timer);
     bar.style.width = '100%';
     setTimeout(() => {
       $('scan-progress').hidden = true;
