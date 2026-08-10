@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
-import { extractScoreModel } from './parser';
+import type { NoteModel, ScoreModel } from '../vendor/sing-attune/score-model';
+import { basePartName, extractScoreModel, splitDoubledParts } from './parser';
 
 /** 造一条正常的 VoiceEntry（beat = whole note 时间戳 ×4）。 */
 function entry(absWhole: number, midiHalfTone: number, measureNumber: number) {
@@ -65,5 +66,60 @@ describe('extractScoreModel', () => {
     const model = extractScoreModel(fakeOsmd([entry(0, 48, 1), entry(0.25, 50, 1)]));
     expect(model.notes).toHaveLength(2);
     expect(model.total_beats).toBe(2);
+  });
+});
+
+// ── 同行双音拆分 ──────────────────────────────────────────────────────────────
+function note(part: string, beat: number, midi: number, lyric: string | null = null): NoteModel {
+  return { part, beat_start: beat, duration: 1, midi, measure: Math.floor(beat / 4) + 1, lyric };
+}
+
+function modelOf(parts: string[], notes: NoteModel[]): ScoreModel {
+  return {
+    title: '', parts, notes, tempo_marks: [{ beat: 0, bpm: 100 }],
+    time_signatures: [], total_beats: 16,
+  };
+}
+
+describe('splitDoubledParts', () => {
+  it('闭式双音声部拆成 ·上/·下，高音归上；单音拍齐唱进两边', () => {
+    const notes: NoteModel[] = [];
+    for (let b = 0; b < 10; b++) {
+      notes.push(note('Voice', b, 67, '词'));      // 上：G4
+      if (b !== 3) notes.push(note('Voice', b, 60)); // 下：C4（第 3 拍单音=齐唱）
+    }
+    const out = splitDoubledParts(modelOf(['Voice'], notes));
+    expect(out.parts).toEqual(['Voice·上', 'Voice·下']);
+    const upper = out.notes.filter((n) => n.part === 'Voice·上');
+    const lower = out.notes.filter((n) => n.part === 'Voice·下');
+    expect(upper.every((n) => n.midi === 67)).toBe(true);
+    expect(upper).toHaveLength(10);
+    expect(lower).toHaveLength(10); // 齐唱拍复制进下声部
+    expect(lower.find((n) => n.beat_start === 3)?.midi).toBe(67);
+    expect(upper[0].lyric).toBe('词'); // 歌词跟着上声部走
+  });
+
+  it('单线声部与钢琴式和弦声部不拆', () => {
+    const single = Array.from({ length: 12 }, (_, b) => note('Solo', b, 62));
+    const piano: NoteModel[] = [];
+    for (let b = 0; b < 12; b++) for (const m of [48, 52, 55]) piano.push(note('Piano', b, m)); // 三和弦
+    const out = splitDoubledParts(modelOf(['Solo', 'Piano'], [...single, ...piano]));
+    expect(out.parts).toEqual(['Solo', 'Piano']);
+    expect(out.notes).toHaveLength(single.length + piano.length);
+  });
+
+  it('偶发和音（双音拍占比低）不拆', () => {
+    const notes = Array.from({ length: 20 }, (_, b) => note('Voice', b, 65));
+    notes.push(note('Voice', 5, 60), note('Voice', 11, 60)); // 只有 2/20 拍是双音
+    const out = splitDoubledParts(modelOf(['Voice'], notes));
+    expect(out.parts).toEqual(['Voice']);
+  });
+});
+
+describe('basePartName', () => {
+  it('剥掉虚拟后缀；真实名原样', () => {
+    expect(basePartName('Voice·上')).toBe('Voice');
+    expect(basePartName('Soprano·下')).toBe('Soprano');
+    expect(basePartName('Piano')).toBe('Piano');
   });
 });

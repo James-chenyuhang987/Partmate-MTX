@@ -12,7 +12,7 @@
  * 注意：osmd.render() 会重建 SVG，调用方需在重渲染后重新调用（main.ts 已做）。
  */
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
-import { instrumentNames } from './parser';
+import { basePartName, instrumentNames } from './parser';
 
 type AnyObj = Record<string, any>;
 
@@ -50,7 +50,10 @@ export function dimOtherParts(osmd: OpenSheetMusicDisplay, partName: string): vo
     groups.forEach((g) => { g.style.opacity = ''; });
     return;
   }
+  // 虚拟声部（同行双音拆出的 X·上/X·下）共用一条谱表：映射回真实声部名，
+  // 整行保持清晰——物理上没法只淡半行，而且看得见同伴的线才像真视唱
+  const target = basePartName(partName);
   groups.forEach((g, i) => {
-    g.style.opacity = parts[i] === partName ? '' : DIM_OPACITY;
+    g.style.opacity = parts[i] === target ? '' : DIM_OPACITY;
   });
 }

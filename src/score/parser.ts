@@ -137,8 +137,74 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
   }
 
   // ponytail: time_signatures unused by playback/detection; fill when a feature needs it
-  return {
+  return splitDoubledParts({
     title, parts, notes, tempo_marks, time_signatures: [], total_beats,
     measureStartBeats,
-  };
+  });
+}
+
+// ── 同行双音拆分（闭式合唱谱：SA/TB 挤一行，双音记谱）───────────────────────
+// "真多声部还是临时 divisi"谱面本来就不标、也不用猜——团员只关心"我唱上面
+// 那条线还是下面那条线"。拆成 X·上 / X·下 两个虚拟声部后，声部选择/判定/
+// 引导音/混音台/偏向分析全走现有按声部过滤链，下游零改动。
+// 上下归属按音高排序（同拍高音=上声部，合唱排版铁律），不信 OMR 的 voice 号。
+
+/** 双音拍占比达到该值才认定"并行双线"（偶发和音不拆） */
+const SPLIT_MIN_DOUBLE_RATIO = 0.3;
+/** 三音以上拍占比超过该值视为钢琴式和弦声部，不拆 */
+const SPLIT_MAX_TRIPLE_RATIO = 0.1;
+
+/** 拆分后（或原样）的声部名后缀还原：淡化谱面时要映射回真实 instrument。 */
+export function basePartName(part: string): string {
+  return part.replace(/·[上下]$/, '');
+}
+
+export function splitDoubledParts(model: ScoreModel): ScoreModel {
+  const parts: string[] = [];
+  const notes: NoteModel[] = [];
+  let anySplit = false;
+
+  for (const part of model.parts) {
+    const partNotes = model.notes.filter((n) => n.part === part);
+    // 按起拍分组（同拍即"同时唱响"；1/1024 拍粒度容住浮点误差）
+    const byBeat = new Map<number, NoteModel[]>();
+    for (const n of partNotes) {
+      const key = Math.round(n.beat_start * 1024);
+      const group = byBeat.get(key);
+      if (group) group.push(n);
+      else byBeat.set(key, [n]);
+    }
+    const groups = [...byBeat.values()];
+    const doubles = groups.filter((g) => g.length >= 2).length;
+    const triples = groups.filter((g) => g.length >= 3).length;
+    const splittable = partNotes.length > 8
+      && groups.length > 0
+      && doubles / groups.length >= SPLIT_MIN_DOUBLE_RATIO
+      && triples / groups.length <= SPLIT_MAX_TRIPLE_RATIO;
+
+    if (!splittable) {
+      parts.push(part);
+      notes.push(...partNotes);
+      continue;
+    }
+
+    anySplit = true;
+    const upper = `${part}·上`;
+    const lower = `${part}·下`;
+    parts.push(upper, lower);
+    for (const g of groups) {
+      const sorted = [...g].sort((a, b) => b.midi - a.midi);
+      if (sorted.length === 1) {
+        // 单音拍 = 齐唱（闭式记谱惯例），两条线都要唱——不复制会给下声部制造假"漏进"
+        notes.push({ ...sorted[0], part: upper }, { ...sorted[0], part: lower });
+      } else {
+        notes.push({ ...sorted[0], part: upper });
+        for (const n of sorted.slice(1)) notes.push({ ...n, part: lower });
+      }
+    }
+  }
+
+  if (!anySplit) return model;
+  notes.sort((a, b) => a.beat_start - b.beat_start || a.part.localeCompare(b.part));
+  return { ...model, parts, notes };
 }
