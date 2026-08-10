@@ -235,6 +235,28 @@ describe('vocal-part normalization protocol', () => {
     expect(bodyPartIds(result.xml)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6']);
   });
 
+  it('lets explicit vocal labels override ambiguous structured instrument names', () => {
+    const xml = score([
+      part('P1', 'Soprano', {
+        pitched: 8, activeMeasures: 8, measures: 8, instrumentName: 'Soloist',
+      }),
+      part('P2', 'Part 2', {
+        pitched: 8, activeMeasures: 8, measures: 8, instrumentName: 'Countertenor',
+      }),
+      part('P3', 'Part 3', {
+        pitched: 8, activeMeasures: 8, measures: 8, instrumentName: 'Mezzo-soprano',
+      }),
+      part('P4', 'Part 4', {
+        pitched: 8, activeMeasures: 8, measures: 8, instrumentName: 'Vocals',
+      }),
+    ]);
+
+    const result = normalizeVocalParts(xml, 4);
+
+    expect(result.vocalPartsBefore).toBe(4);
+    expect(result.changed).toBe(false);
+  });
+
   it('treats an explicitly named Voice as vocal even when divisi creates many chord tags', () => {
     const xml = score([
       part('P1', 'Voice', { pitched: 36, activeMeasures: 12, measures: 12, step: 'C', chorded: true }),

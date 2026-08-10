@@ -1,5 +1,5 @@
 const ACCOMPANIMENT_NAME = /\b(piano|keyboard|organ|accomp(?:animent)?|instrumental)\b|钢琴|伴奏|键盘|风琴/i;
-const VOCAL_NAME = /\b(voice|vocal|soprano|alto|tenor|bass|choir|chorus)\b|人声|声部|女高|女低|男高|男低|合唱/i;
+const VOCAL_NAME = /\b(voices?|vocals?|soprano|mezzo(?:-soprano)?|contralto|alto|countertenor|tenor|baritone|bass|choir|chorus|singers?)\b|人声|声部|女高|女低|男高|男低|合唱|歌手/i;
 const INSTRUMENT_NAME = /\b(violin|viola|cello|violoncello|contrabass|double bass|(?:acoustic|electric|synth) bass|flute|piccolo|oboe|clarinet|bassoon|sax(?:ophone)?|trumpet|cornet|trombone|horn|tuba|guitar|ukulele|mandolin|banjo|sitar|shamisen|koto|kalimba|bagpipe|fiddle|shanai|harp|strings?|orchestra|celesta|glockenspiel|music box|dulcimer|tubular bells|drums?|percussion|timpani|marimba|xylophone|vibraphone|synth(?:esizer)?|accordion|harmonica|recorder|ocarina|whistle)\b|小提琴|中提琴|大提琴|低音提琴|长笛|短笛|双簧管|单簧管|巴松|萨克斯|小号|长号|圆号|大号|吉他|尤克里里|曼陀林|班卓琴|风笛|竖琴|弦乐|管弦乐|鼓|打击乐|定音鼓|木琴|手风琴|口琴|竖笛/i;
 
 function escapeRegExp(value) {
@@ -15,9 +15,13 @@ function extractScorePartMetadata(xml) {
     const instrumentLabels = [...match[2].matchAll(/<(?:instrument-name|midi-name)[^>]*>([\s\S]*?)<\/(?:instrument-name|midi-name)>/g)]
       .map((label) => label[1].replace(/<[^>]+>/g, '').trim())
       .filter(Boolean);
+    const explicitVocal = [...partLabels, ...instrumentLabels].some((label) => (
+      VOCAL_NAME.test(label) && !INSTRUMENT_NAME.test(label)
+    ));
     metadata.set(match[1], {
       name: [...partLabels, ...instrumentLabels].join(' '),
-      structuredInstrument: instrumentLabels.some((label) => (
+      explicitVocal,
+      structuredInstrument: !explicitVocal && instrumentLabels.some((label) => (
         !VOCAL_NAME.test(label) || INSTRUMENT_NAME.test(label)
       )),
     });
@@ -32,15 +36,15 @@ function extractParts(xml) {
   }));
 }
 
-function profilePart(part, name, structuredInstrument) {
+function profilePart(part, name, structuredInstrument, explicitVocal) {
   const pitchedNotes = [...part.inner.matchAll(/<note(?:\s[^>]*)?>[\s\S]*?<pitch(?:\s[^>]*)?>[\s\S]*?<\/pitch>[\s\S]*?<\/note>/g)];
   const measures = [...part.inner.matchAll(/<measure(?:\s[^>]*)?>[\s\S]*?<\/measure>/g)];
   const activeMeasures = measures.filter((measure) => /<pitch(?:\s|>)/.test(measure[0])).length;
   const chordNotes = pitchedNotes.filter((note) => /<chord\s*\/?\s*>/.test(note[0])).length;
   const staves = Math.max(1, ...[...part.inner.matchAll(/<staves>(\d+)<\/staves>/g)].map((match) => Number(match[1])));
   const chordRatio = pitchedNotes.length === 0 ? 0 : chordNotes / pitchedNotes.length;
-  const instrumentName = INSTRUMENT_NAME.test(name);
-  const vocalName = !instrumentName && VOCAL_NAME.test(name);
+  const instrumentName = !explicitVocal && INSTRUMENT_NAME.test(name);
+  const vocalName = explicitVocal || (!instrumentName && VOCAL_NAME.test(name));
   const accompaniment = staves > 1
     || ACCOMPANIMENT_NAME.test(name)
     || instrumentName
@@ -211,8 +215,8 @@ export function parseVocalPartsHint(value) {
 export function normalizeVocalParts(xml, expectedVocalParts) {
   const metadata = extractScorePartMetadata(xml);
   const profiles = extractParts(xml).map((part) => {
-    const details = metadata.get(part.id) ?? { name: '', structuredInstrument: false };
-    return profilePart(part, details.name, details.structuredInstrument);
+    const details = metadata.get(part.id) ?? { name: '', structuredInstrument: false, explicitVocal: false };
+    return profilePart(part, details.name, details.structuredInstrument, details.explicitVocal);
   });
   const vocal = profiles.filter((part) => !part.accompaniment);
   const requested = Number.isInteger(expectedVocalParts) && expectedVocalParts >= 1 && expectedVocalParts <= 4
