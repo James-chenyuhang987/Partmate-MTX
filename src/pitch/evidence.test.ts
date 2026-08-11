@@ -26,7 +26,8 @@ describe('assessTakeEvidence', () => {
     const frames: SessionFrame[] = [];
     for (const n of NOTES) {
       for (let k = 0; k < 4; k++) frames.push(frame(n.measure, n.midi, 0.9));
-      for (let k = 0; k < 5; k++) frames.push({ ...frame(n.measure, n.midi, 0.3), midi: null, expected_midi: null });
+      // 该唱的时候信号弱（离麦远/音量小）：有参考音，但置信度读不上来
+      for (let k = 0; k < 5; k++) frames.push(frame(n.measure, n.midi, 0.3));
     }
     const a = assessTakeEvidence(frames, NOTES);
     expect(a.level).toBe('low');
@@ -48,5 +49,19 @@ describe('assessTakeEvidence', () => {
     const a = assessTakeEvidence(frames, NOTES);
     expect(a.level).toBe('low');
     expect(a.candidates.map((c) => c.id)).toContain('too-few-frames');
+  });
+
+  // mic-source 检测不到音高时发 {midi: 0, conf: 0}——这类帧不能算"唱到了"
+  it('只有静音帧覆盖的音不计入覆盖率，给出"只唱了一部分"而不是"信号弱"', () => {
+    const frames: SessionFrame[] = [];
+    for (const n of NOTES.slice(0, 3)) for (let k = 0; k < 15; k++) frames.push(frame(n.measure, n.midi, 0.9));
+    for (const n of NOTES.slice(3)) {
+      for (let k = 0; k < 15; k++) frames.push({ ...frame(n.measure, n.midi, 0), midi: 0 });
+    }
+    const a = assessTakeEvidence(frames, NOTES);
+    expect(a.metrics.noteCoverage).toBeCloseTo(0.3, 2);
+    expect(a.candidates.map((c) => c.id)).toContain('short-take');
+    // 静音帧不该被当成设备/噪声问题（平均置信只看发声帧）
+    expect(a.metrics.avgConf).toBeCloseTo(0.9, 2);
   });
 });

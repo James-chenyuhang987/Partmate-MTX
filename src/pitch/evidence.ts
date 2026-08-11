@@ -10,7 +10,7 @@
  */
 import type { NoteModel } from '../vendor/sing-attune/score-model';
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
-import { SCORING } from '../scoring/dictionary';
+import { SCORING, isVoicedFrame } from '../scoring/dictionary';
 
 export type EvidenceLevel = 'supported' | 'low';
 
@@ -78,12 +78,15 @@ const EXPLANATION_LIBRARY: Array<{
 
 /** 评估一次跟唱的证据强度；弱则给出候选解释。 */
 export function assessTakeEvidence(frames: SessionFrame[], notes: NoteModel[]): EvidenceAssessment {
-  const aligned = frames.filter((f) => f.midi !== null && f.expected_midi !== null);
+  const aligned = frames.filter((f) => isVoicedFrame(f) && f.expected_midi !== null);
   const avgConf = aligned.length > 0
     ? aligned.reduce((s, f) => s + f.conf, 0) / aligned.length
     : 0;
-  const lowConfRatio = frames.length > 0
-    ? frames.filter((f) => f.conf < SCORING.pitch.dotMinConf).length / frames.length
+  // 低置信占比只看"该唱的时候"：乐句间隙与休止本来就没音高，算进来会把
+  // 每个正常的人都判成设备有问题
+  const shouldSing = frames.filter((f) => f.expected_midi !== null);
+  const lowConfRatio = shouldSing.length > 0
+    ? shouldSing.filter((f) => f.conf < SCORING.pitch.dotMinConf).length / shouldSing.length
     : 1;
 
   // 覆盖率按"唱到的参考音"算（帧级会被长音权重带偏）

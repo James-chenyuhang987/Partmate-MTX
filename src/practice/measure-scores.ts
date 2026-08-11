@@ -3,9 +3,8 @@
  * （≤50 音分）。供指挥端 ScoreMatrix 上报（数据模型借鉴 base44 版）。
  */
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
-import { SCORING } from '../scoring/dictionary';
+import { SCORING, isVoicedFrame } from '../scoring/dictionary';
 
-const CONF_MIN = SCORING.measureScore.minConf;
 /** 帧数太少的小节不出分（没唱到/刚起头） */
 const MIN_FRAMES = 5;
 
@@ -20,12 +19,11 @@ export function measureScores(
     const [measure, from] = starts[i];
     const to = starts[i + 1]?.[1] ?? totalBeats;
     const inMeasure = frames.filter(
-      (f) => f.beat >= from && f.beat < to
-        && f.conf >= CONF_MIN && f.midi !== null && f.expected_midi !== null,
+      (f) => f.beat >= from && f.beat < to && isVoicedFrame(f) && f.expected_midi !== null,
     );
     if (inMeasure.length < MIN_FRAMES) continue;
     const hit = inMeasure.filter(
-      (f) => Math.abs((f.midi as number) - (f.expected_midi as number)) * 100 <= 50,
+      (f) => Math.abs((f.midi as number) - (f.expected_midi as number)) * 100 <= SCORING.pitch.greenCents,
     ).length;
     out[measure] = Math.round((hit / inMeasure.length) * 100);
   }

@@ -23,6 +23,19 @@ describe('practice history', () => {
     expect(previousComparable(list, 'B', 'Soprano')).toBeNull();
   });
 
+  // 口径变了，数字就不可比——不能报出一个由口径变更假装出来的"进步"
+  it('previousComparable 跳过判定口径不同的旧记录', () => {
+    appendHistory({ ...rec('A', 'Soprano', 60), scoringVersion: 'v2' });
+    appendHistory({ ...rec('A', 'Soprano', 88), scoringVersion: 'v3' });
+    const list = loadHistory();
+    expect(previousComparable(list, 'A', 'Soprano', 'v3')?.within50Pct).toBe(88);
+    expect(previousComparable(list, 'A', 'Soprano', 'v2')?.within50Pct).toBe(60);
+    // 只有旧口径记录时不给对比对象（宁可不比，也不给假涨幅）
+    localStorage.clear();
+    appendHistory({ ...rec('A', 'Soprano', 60), scoringVersion: 'v2' });
+    expect(previousComparable(loadHistory(), 'A', 'Soprano', 'v3')).toBeNull();
+  });
+
   it('finds measures that keep going wrong across takes', () => {
     const take = (m: Record<string, number>) => ({
       timestamp: '2026-08-02T10:00:00Z', piece: 'A', part: 'Alto',

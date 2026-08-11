@@ -10,8 +10,9 @@
  */
 
 /** 判定口径版本：任何阈值变更必须升版本（历史记录/上报都携带它）
- *  v2：并入 part-mate-flow 的节奏检测栈（起音 DP 匹配 + Huber 评分） */
-export const SCORING_VERSION = 'v2';
+ *  v2：并入 part-mate-flow 的节奏检测栈（起音 DP 匹配 + Huber 评分）
+ *  v3：音准/证据统计改为只看发声帧（此前换气与辅音帧按"跑调"计入，命中率被显著低估） */
+export const SCORING_VERSION = 'v3';
 
 export const SCORING = {
   /** 音准（帧级）：唱出音高与参考音的偏差 */
@@ -22,7 +23,7 @@ export const SCORING = {
     amberCents: 100,
     /** 实时圆点的最低置信度（pitchy clarity），低于则灰点不判 */
     dotMinConf: 0.6,
-    /** 乐句汇总采样的最低置信度 */
+    /** 帧级统计采样的最低置信度（乐句汇总与复盘统计共用，见 isVoicedFrame） */
     summaryMinConf: 0.55,
   },
 
@@ -137,3 +138,16 @@ export const SCORING = {
     ewmaOld: 0.7,
   },
 } as const;
+
+/**
+ * 这一帧是否"真在唱"——判定口径的一部分，所以放在字典里。
+ *
+ * mic-source 检测不到音高时发的是 {midi: 0, conf: 0}（不是 null），换气、辅音、
+ * 乐句间隙都长这样。只按 midi !== null 过滤等于不过滤，这些帧会被当成
+ * "偏离参考音 6000 音分"计入命中率、最薄弱小节与覆盖率。
+ */
+export function isVoicedFrame<T extends { midi: number | null; conf: number }>(
+  frame: T,
+): frame is T & { midi: number } {
+  return frame.midi !== null && frame.midi > 0 && frame.conf >= SCORING.pitch.summaryMinConf;
+}

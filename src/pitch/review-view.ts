@@ -8,8 +8,8 @@
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
 import type { NoteModel } from '../vendor/sing-attune/score-model';
 import { midiToNoteName } from '../vendor/sing-attune/note-name';
+import { SCORING, isVoicedFrame } from '../scoring/dictionary';
 
-const CONF_MIN = 0.55;
 const PAD_SEMITONES = 2;
 const GUTTER_LEFT = 34;
 const GUTTER_TOP = 14;
@@ -36,8 +36,8 @@ function noteHitColor(hitPct: number | null): keyof typeof COLOR.bar {
 function frameColor(midi: number, expected: number | null): string {
   if (expected === null) return COLOR.grey;
   const cents = Math.abs(midi - expected) * 100;
-  if (cents <= 50) return COLOR.green;
-  if (cents <= 100) return COLOR.amber;
+  if (cents <= SCORING.pitch.greenCents) return COLOR.green;
+  if (cents <= SCORING.pitch.amberCents) return COLOR.amber;
   return COLOR.red;
 }
 
@@ -100,12 +100,12 @@ export function renderReview(
   // 目标音符条，按该音符时段内的命中率着色
   for (const note of notes) {
     const inNote = frames.filter(
-      (f) => f.beat >= note.beat_start && f.beat < note.beat_start + note.duration
-        && f.conf >= CONF_MIN && f.midi !== null,
+      (f) => f.beat >= note.beat_start && f.beat < note.beat_start + note.duration && isVoicedFrame(f),
     );
     const hitPct = inNote.length === 0
       ? null
-      : inNote.filter((f) => Math.abs((f.midi as number) - note.midi) * 100 <= 50).length / inNote.length;
+      : inNote.filter((f) => Math.abs((f.midi as number) - note.midi) * 100 <= SCORING.pitch.greenCents)
+        .length / inNote.length;
     const key = noteHitColor(hitPct);
 
     const bx = x(note.beat_start);
@@ -122,7 +122,7 @@ export function renderReview(
 
   // 演唱轨迹：逐帧圆点
   for (const f of frames) {
-    if (f.midi === null || f.conf < CONF_MIN) continue;
+    if (!isVoicedFrame(f)) continue;
     if (f.midi < midiLo || f.midi > midiHi) continue;
     ctx.fillStyle = frameColor(f.midi, f.expected_midi);
     ctx.beginPath();

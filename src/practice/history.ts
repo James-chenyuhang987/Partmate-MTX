@@ -55,12 +55,35 @@ export function appendHistory(record: TakeRecord): TakeRecord[] {
   return list;
 }
 
-/** 上一次同曲同声部的记录（用于前后对比）；无则 null。 */
-export function previousComparable(list: TakeRecord[], piece: string, part: string): TakeRecord | null {
+/**
+ * 上一次同曲同声部的记录（用于前后对比）；无则 null。
+ *
+ * 传 scoringVersion 时只认同口径的记录：口径一变，命中率的含义就变了，
+ * 拿两个口径的数字相减会报出一个纯属换算造成的"进步"。
+ */
+export function previousComparable(
+  list: TakeRecord[],
+  piece: string,
+  part: string,
+  scoringVersion?: string,
+): TakeRecord | null {
   for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i].piece === piece && list[i].part === part) return list[i];
+    const r = list[i];
+    if (r.piece !== piece || r.part !== part) continue;
+    if (scoringVersion !== undefined && r.scoringVersion !== scoringVersion) continue;
+    return r;
   }
   return null;
+}
+
+/** 同曲同声部是否存在旧口径的记录（用于提示"口径已更新，不与更早记录对比"）。 */
+export function hasStaleVersionRecord(
+  list: TakeRecord[],
+  piece: string,
+  part: string,
+  scoringVersion: string,
+): boolean {
+  return list.some((r) => r.piece === piece && r.part === part && r.scoringVersion !== scoringVersion);
 }
 
 /**

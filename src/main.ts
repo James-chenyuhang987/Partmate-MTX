@@ -45,7 +45,9 @@ import { buildObservation } from './pitch/observation';
 import {
   buildPrescriptions, RETEST_PASS_PCT, retestPassed, type GuideLevel, type Prescription,
 } from './practice/prescriptions';
-import { appendHistory, loadHistory, previousComparable, recurringWeakMeasures } from './practice/history';
+import {
+  appendHistory, hasStaleVersionRecord, loadHistory, previousComparable, recurringWeakMeasures,
+} from './practice/history';
 import { measureScores } from './practice/measure-scores';
 import { renderHeatmap } from './conductor/heatmap-view';
 import { DemoTrack } from './audio/demo-track';
@@ -239,10 +241,13 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   let deltaText = '';
   let deltaPct: number | null = null;
   if (record && comparable && model) {
-    const prev = previousComparable(loadHistory(), model.title, selectedPart);
+    const history = loadHistory();
+    const prev = previousComparable(history, model.title, selectedPart, SCORING_VERSION);
     if (prev) {
       deltaPct = stats.within50Pct - prev.within50Pct;
       deltaText = ` · 较上次 ${deltaPct >= 0 ? '↑' : '↓'}${Math.abs(deltaPct).toFixed(0)}%`;
+    } else if (hasStaleVersionRecord(history, model.title, selectedPart, SCORING_VERSION)) {
+      deltaText = ` · 判定口径已更新（${SCORING_VERSION}），不与更早的记录比`;
     }
     appendHistory({
       scoringVersion: SCORING_VERSION,
@@ -299,6 +304,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
       rhythm,
       within50Pct: stats.within50Pct,
       within100Pct: stats.within100Pct,
+      noteCoverage: evidence.metrics.noteCoverage,
       worstMeasure: stats.worstMeasure,
       entriesOk: entries.filter((e) => e.verdict === 'ok').length,
       entriesTotal: entries.length,
@@ -1640,6 +1646,8 @@ interface TakeSummary {
   rhythm: RhythmResult | null;
   within50Pct: number;
   within100Pct: number;
+  /** 唱到的参考音占比：命中率只统计发声帧，必须和覆盖率一起看 */
+  noteCoverage: number;
   worstMeasure: number | null;
   entriesOk: number;
   entriesTotal: number;
@@ -1848,7 +1856,9 @@ function renderFeedbackPane(): void {
 
   const entryPct = s.entriesTotal > 0 ? (s.entriesOk / s.entriesTotal) * 100 : null;
   grid.append(
-    metricCard('音准', s.within50Pct.toFixed(0), '%', '≤50 音分', scoreColor(s.within50Pct)),
+    // 命中率只算发声帧，所以脚注挂上覆盖率——少唱几个音不该看起来更准
+    metricCard('音准', s.within50Pct.toFixed(0), '%',
+      `≤50 音分 · 唱到 ${Math.round(s.noteCoverage * 100)}% 的音`, scoreColor(s.within50Pct)),
     metricCard('宽容命中', s.within100Pct.toFixed(0), '%', '≤100 音分', scoreColor(s.within100Pct)),
     entryPct === null
       ? metricCard('进入', '—', '', '本次未检测到进入点')

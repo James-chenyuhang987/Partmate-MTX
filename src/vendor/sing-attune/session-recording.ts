@@ -1,8 +1,9 @@
 // Vendored from sing-attune (https://github.com/leonarduk/sing-attune), Apache-2.0.
-// Modifications: import paths flattened; see NOTICE.
+// Modifications: import paths flattened; sessionStats 只统计发声帧（见 NOTICE）。
 import { expectedNoteAtBeat } from './accuracy';
 import { elapsedToBeat } from './timing';
 import type { NoteModel, TempoMark } from './score-model';
+import { isVoicedFrame } from '../../scoring/dictionary';
 
 export interface SessionFrame {
   t: number;
@@ -94,7 +95,8 @@ export function sessionStats(session: { frames: SessionFrame[] }): {
   within100Pct: number;
   worstMeasure: number | null;
 } {
-  const aligned = session.frames.filter((frame) => frame.midi !== null && frame.expected_midi !== null);
+  // 只统计"有参考音且真在唱"的帧：换气/辅音帧（midi 0、conf 0）不是唱错
+  const aligned = session.frames.filter((frame) => isVoicedFrame(frame) && frame.expected_midi !== null);
   if (aligned.length === 0) {
     return { within50Pct: 0, within100Pct: 0, worstMeasure: null };
   }
