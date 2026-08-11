@@ -10,7 +10,7 @@
 import { ScoreRenderer } from './score/renderer';
 import { dimOtherParts } from './score/dim-parts';
 import { applyPartHints, type PartHints } from './score/parser';
-import { METRIC_HELP, SCORING, SCORING_VERSION } from './scoring/dictionary';
+import { METRIC_HELP, SCORING, SCORING_VERSION, pitchGapVerdict } from './scoring/dictionary';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -277,9 +277,11 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
         .join('；');
   }
 
+  const gapText = pitchGapVerdict(stats.within50Pct, stats.within100Pct);
   $('review-stats').textContent =
     retestText
-    + `音准命中(≤50音分) ${stats.within50Pct.toFixed(0)}% · 宽容命中(≤100音分) ${stats.within100Pct.toFixed(0)}%`
+    + `音准命中 ${stats.within50Pct.toFixed(0)}%（每帧音高与谱面相差 ≤50 音分）`
+    + (gapText ? ` · ${gapText.text}` : '')
     + deltaText
     + (stats.worstMeasure !== null ? ` · 最薄弱：第 ${stats.worstMeasure} 小节` : '')
     + (biasText ? ` · ⚠ ${biasText}` : '');
@@ -1841,6 +1843,14 @@ function renderFeedbackPane(): void {
     + `进入判定窗口 ±${SCORING.entry.toleranceMs}ms，无引导通过线 ${SCORING.retest.passPct}%。`
     + '全部定义统一取自评分字典——实时提示、复盘、处方、复测同一口径。判分与处方由本地规则给出，AI 只负责解释与鼓励。';
   body.append(title, desc);
+  // 严/宽两把尺子的差距 → 一句结论（宽口径本身不出数字，见 pitchGapVerdict）
+  const gap = pitchGapVerdict(s.within50Pct, s.within100Pct);
+  if (gap) {
+    const chip = document.createElement('span');
+    chip.className = `chip ${gap.tone}`;
+    chip.textContent = gap.text;
+    body.append(chip);
+  }
   if (s.worstMeasure !== null) {
     const chip = document.createElement('span');
     chip.className = 'chip bad';
@@ -1873,7 +1883,6 @@ function renderFeedbackPane(): void {
     // 命中率只算发声帧，所以脚注挂上覆盖率——少唱几个音不该看起来更准
     metricCard('音准', s.within50Pct.toFixed(0), '%',
       `≤50 音分 · 唱到 ${Math.round(s.noteCoverage * 100)}% 的音`, scoreColor(s.within50Pct)),
-    metricCard('宽容命中', s.within100Pct.toFixed(0), '%', '≤100 音分', scoreColor(s.within100Pct)),
     entryPct === null
       ? metricCard('进入', '—', '', '本次未检测到进入点')
       : metricCard('进入', entryPct.toFixed(0), '%', `${s.entriesOk}/${s.entriesTotal} 准确`, scoreColor(entryPct)),

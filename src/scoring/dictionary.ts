@@ -153,6 +153,32 @@ export function isVoicedFrame<T extends { midi: number | null; conf: number }>(
 }
 
 /**
+ * 音准问题的性质：是"差一点"还是"唱到别的音上"。
+ *
+ * ≤50 与 ≤100 音分两把尺子的差距才是信息，宽的那把单独摆出来只是个没人看懂
+ * 的数字（原来那张"宽容命中"卡）。所以宽口径留在后台，只出结论。
+ *
+ * 下面两个是展示阈值，不参与判分，也不影响跨次可比性——所以不升 SCORING_VERSION。
+ */
+const OFF_NOTE_PCT = 15; // 超过一个半音的帧占比达到这个数，就说明真唱到别的音上了
+const NEAR_MISS_PCT = 20; // 落在半音到一个半音之间的帧占比达到这个数：音对但不准
+
+export function pitchGapVerdict(
+  within50Pct: number,
+  within100Pct: number,
+): { text: string; tone: 'warn' | 'bad' } | null {
+  const offNote = 100 - within100Pct;
+  const nearMiss = within100Pct - within50Pct;
+  if (offNote >= OFF_NOTE_PCT) {
+    return { text: `有 ${Math.round(offNote)}% 的时间唱到了别的音上`, tone: 'bad' };
+  }
+  if (nearMiss >= NEAR_MISS_PCT) {
+    return { text: '音是对的，只是不够准（偏差多在半个半音以上）', tone: 'warn' };
+  }
+  return null;
+}
+
+/**
  * 各指标的人话解释（复盘卡片上的小 ⓘ）。
  *
  * 放在字典里而不是 UI 里：解释要引用阈值，写在别处早晚和阈值对不上。
@@ -161,10 +187,8 @@ export function isVoicedFrame<T extends { midi: number | null; conf: number }>(
 export const METRIC_HELP: Record<string, string> = {
   音准: `每 46 毫秒测一次你唱的音高，和谱面上该唱的音比。相差不超过 ${SCORING.pitch.greenCents} 音分（半个半音）就算这一帧命中，最后取命中帧的比例。`
     + '换气、辅音这些没有音高的瞬间不算在内——它们不是唱错。'
-    + '脚注里的"唱到 X% 的音"是覆盖率：只唱了几个音时命中率会偏高，两个数要一起看。',
-
-  宽容命中: `同一份录音，把容差放宽到 ${SCORING.pitch.amberCents} 音分（一个整半音）再算一次命中率。`
-    + '它和"音准"的差距说明问题的性质：两个都低是唱错了音；宽容高、音准低，说明音是对的，只是不够准。',
+    + '脚注里的"唱到 X% 的音"是覆盖率：只唱了几个音时命中率会偏高，两个数要一起看。'
+    + `另外还按 ${SCORING.pitch.amberCents} 音分（一整个半音）宽算一遍，用来判断你是"差一点"还是"唱到别的音上"——结论直接写在上面的标签里。`,
 
   进入: `只看休止或换气之后重新开口的那些音：你的起音时刻与谱面该进入的时刻相差不超过 ${SCORING.entry.toleranceMs} 毫秒算准。`
     + '数字是"准确进入次数 / 总进入次数"。合唱里最容易出问题的就是这里——一个人早半拍，整段就散了。',
