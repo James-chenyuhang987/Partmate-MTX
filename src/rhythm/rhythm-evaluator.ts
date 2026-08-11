@@ -15,6 +15,8 @@ const R = SCORING.rhythm;
 export interface RhythmIssue {
   priority: number;
   measure: number | null;
+  /** 跨小节问题（rushing/dragging）的结束小节；单点问题不填 */
+  toMeasure?: number;
   type: 'entry' | 'rushing' | 'dragging' | 'duration_short' | 'low_coverage';
   message: string;
 }
@@ -185,6 +187,7 @@ function computeStability(judgeable: MatchedNoteEvent[], issues: RhythmIssue[]):
         issues.push({
           priority: 3,
           measure: from,
+          toMeasure: to,
           type: drift < 0 ? 'rushing' : 'dragging',
           message: `第${from}–${to}小节整句${drift < 0 ? '越唱越赶' : '越唱越拖'}（漂移约${Math.abs(Math.round(drift))}ms）`,
         });

@@ -7,6 +7,7 @@
 import type { EntryResult } from '../pitch/entry-tracker';
 import type { BiasSpan } from '../pitch/bias';
 import type { FatigueSpan } from '../pitch/fatigue';
+import type { RhythmIssue } from '../rhythm/rhythm-evaluator';
 import { SCORING } from '../scoring/dictionary';
 
 export type GuideLevel = 'full' | 'weak' | 'none';
@@ -15,6 +16,8 @@ export interface TakeData {
   entries: EntryResult[];
   biasSpans: BiasSpan[];
   fatigueSpans: FatigueSpan[];
+  /** 节奏栈的问题清单（RhythmEvaluator.issues）；无节奏数据时省略 */
+  rhythmIssues?: RhythmIssue[];
   within50Pct: number;
   worstMeasure: number | null;
 }
@@ -92,6 +95,34 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
       transposeSemitones: -3, // 移低小三度过渡，唱顺后回原调复测
       offlineHint: '这段建议线下请教老师的发声与气息方法',
     });
+  }
+
+  // R2.7 节奏（优化方案 §6–9）：不同节奏错误配不同练法，不是统一降速重复。
+  // low_coverage 等无定位问题不开处方——检测不到 ≠ 节奏不好（方案 §16）。
+  // entry 型节奏 issue 不在此路由：R1（音高证据的进入检测）已开进入预备练习，避免同小节双卡。
+  for (const iss of take.rhythmIssues ?? []) {
+    if (iss.measure === null) continue;
+    const to = iss.toMeasure ?? iss.measure;
+    if (out.some((p) => iss.measure! <= p.toMeasure && to >= p.fromMeasure)) continue;
+    if (iss.type === 'rushing' || iss.type === 'dragging') {
+      out.push({
+        title: '稳拍专项练习',
+        reason: `${iss.message}——降速循环建立稳定内拍，唱稳再逐级提回原速`,
+        fromMeasure: iss.measure,
+        toMeasure: to,
+        tempoMultiplier: 0.75,
+        guideLevel: 'full',
+      });
+    } else if (iss.type === 'duration_short') {
+      out.push({
+        title: '时值保持练习',
+        reason: `${iss.message}——起音后撑住，到目标拍点再收音`,
+        fromMeasure: Math.max(1, iss.measure - 1),
+        toMeasure: iss.measure,
+        tempoMultiplier: 0.8,
+        guideLevel: 'full',
+      });
+    }
   }
 
   // R3 音准：整体命中不达标时，降速循环最薄弱小节（已被前面处方覆盖则跳过）

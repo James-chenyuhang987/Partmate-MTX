@@ -286,6 +286,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     entries,
     biasSpans,
     fatigueSpans,
+    rhythmIssues: rhythm?.issues,
     within50Pct: stats.within50Pct,
     worstMeasure: stats.worstMeasure,
   });
@@ -1862,7 +1863,10 @@ function renderFeedbackPane(): void {
     grid.append(
       metricCard('节奏', String(r.rhythmScore), '', `起音均差 ${r.avgAbsOnsetErrorMs}ms · 覆盖 ${Math.round(r.coverage * 100)}%`, scoreColor(r.rhythmScore)),
       metricCard('时值', String(r.durationScore), '', r.durationShortCount > 0 ? `${r.durationShortCount} 个音收得偏早` : '时值保持完整', scoreColor(r.durationScore)),
-      metricCard('稳定度', String(r.stabilityScore), '', '乐句内不赶不拖', scoreColor(r.stabilityScore)),
+      metricCard('稳定度', String(r.stabilityScore), '',
+        r.issues.some((i) => i.type === 'rushing' || i.type === 'dragging')
+          ? '有乐句越唱越赶/拖' : '乐句内不赶不拖',
+        scoreColor(r.stabilityScore)),
     );
     if (r.issues.length > 0) {
       const issueCard = document.createElement('div');

@@ -88,6 +88,46 @@ describe('音区疲劳处方（提案第三条诊断规则）', () => {
   });
 });
 
+describe('节奏处方路由（优化方案 §6–9/§16）', () => {
+  const base = { entries: [], biasSpans: [], fatigueSpans: [], within50Pct: 95, worstMeasure: null };
+
+  it('rushing 跨小节 → 稳拍专项练习，dragging 同理', () => {
+    const rx = buildPrescriptions({
+      ...base,
+      rhythmIssues: [{ priority: 3, measure: 5, toMeasure: 8, type: 'rushing', message: '第5–8小节整句越唱越赶（漂移约180ms）' }],
+    });
+    expect(rx).toHaveLength(1);
+    expect(rx[0]).toMatchObject({ title: '稳拍专项练习', fromMeasure: 5, toMeasure: 8, tempoMultiplier: 0.75, guideLevel: 'full' });
+  });
+
+  it('duration_short → 时值保持练习，前一小节起循环', () => {
+    const rx = buildPrescriptions({
+      ...base,
+      rhythmIssues: [{ priority: 4, measure: 6, type: 'duration_short', message: '第6小节长音只保持了目标时值的 40%' }],
+    });
+    expect(rx[0]).toMatchObject({ title: '时值保持练习', fromMeasure: 5, toMeasure: 6 });
+  });
+
+  it('low_coverage 与 entry 型节奏问题不生成处方（检测不到 ≠ 节奏不好；进入归 R1 管）', () => {
+    expect(buildPrescriptions({
+      ...base,
+      rhythmIssues: [
+        { priority: 99, measure: null, type: 'low_coverage', message: '本段起音检测不足' },
+        { priority: 1, measure: 4, type: 'entry', message: '第4小节休止后早进约200ms' },
+      ],
+    })).toEqual([]);
+  });
+
+  it('小节已被更高优先级处方覆盖则跳过', () => {
+    const rx = buildPrescriptions({
+      ...base,
+      entries: [entry(5, 'early')],
+      rhythmIssues: [{ priority: 3, measure: 5, toMeasure: 6, type: 'rushing', message: '第5–6小节整句越唱越赶' }],
+    });
+    expect(rx.filter((p) => p.title === '稳拍专项练习')).toHaveLength(0);
+  });
+});
+
 describe('retestPassed', () => {
   it('passes at 70%', () => {
     expect(retestPassed(70)).toBe(true);
