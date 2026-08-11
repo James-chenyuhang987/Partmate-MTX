@@ -10,7 +10,7 @@
 import { ScoreRenderer } from './score/renderer';
 import { dimOtherParts } from './score/dim-parts';
 import { applyPartHints, type PartHints } from './score/parser';
-import { SCORING, SCORING_VERSION } from './scoring/dictionary';
+import { METRIC_HELP, SCORING, SCORING_VERSION } from './scoring/dictionary';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -1802,6 +1802,20 @@ function metricCard(label: string, value: string, unit: string, sub: string, col
   s.className = 'mc-sub';
   s.textContent = sub;
   card.append(l, v, s);
+  // 小 ⓘ：解释这个指标量的是什么。用原生 details，手机点、键盘 Tab 都能开
+  const help = METRIC_HELP[label];
+  if (help) {
+    const box = document.createElement('details');
+    box.className = 'mc-help';
+    const summary = document.createElement('summary');
+    summary.textContent = 'ⓘ';
+    summary.title = `${label}是怎么算的`;
+    summary.setAttribute('aria-label', `${label}的说明`);
+    const text = document.createElement('p');
+    text.textContent = help;
+    box.append(summary, text);
+    card.append(box);
+  }
   return card;
 }
 

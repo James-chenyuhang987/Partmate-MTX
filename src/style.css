@@ -585,6 +585,33 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .metric-card.wide .mc-body { flex: 1; min-width: 160px; }
 .metric-card.wide .mc-title { font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.05em; }
 .metric-card.wide p { margin: 0.35rem 0 0; font-size: 0.82rem; line-height: 1.75; color: var(--muted-fg); }
+/* 指标说明的小 ⓘ：原生 details，收起时只占一个字符 */
+.mc-help { margin-top: 0.4rem; }
+.mc-help > summary {
+  list-style: none;
+  cursor: help;
+  display: inline-block;
+  font-size: 0.82rem;
+  line-height: 1;
+  color: var(--muted-fg);
+  opacity: 0.6;
+  padding: 0.15rem 0.3rem;
+  border-radius: 999px;
+}
+.mc-help > summary::-webkit-details-marker { display: none; }
+.mc-help > summary:hover, .mc-help > summary:focus-visible { opacity: 1; color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+.mc-help[open] > summary { opacity: 1; }
+.mc-help > p {
+  margin: 0.4rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.7;
+  text-align: left;
+  color: var(--muted-fg);
+  border-top: 1px solid var(--border);
+  padding-top: 0.4rem;
+}
+/* 展开时占两列：140px 的窄卡一行只放 6 个字，读不下去 */
+.metric-card:has(.mc-help[open]) { grid-column: span 2; }
 .chip {
   display: inline-block;
   margin: 0.5rem 0.4rem 0 0;

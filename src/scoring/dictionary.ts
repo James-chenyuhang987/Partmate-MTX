@@ -151,3 +151,36 @@ export function isVoicedFrame<T extends { midi: number | null; conf: number }>(
 ): frame is T & { midi: number } {
   return frame.midi !== null && frame.midi > 0 && frame.conf >= SCORING.pitch.summaryMinConf;
 }
+
+/**
+ * 各指标的人话解释（复盘卡片上的小 ⓘ）。
+ *
+ * 放在字典里而不是 UI 里：解释要引用阈值，写在别处早晚和阈值对不上。
+ * 面向团员，不是面向开发——说清"量的是什么、怎么算、看它能判断什么"。
+ */
+export const METRIC_HELP: Record<string, string> = {
+  音准: `每 46 毫秒测一次你唱的音高，和谱面上该唱的音比。相差不超过 ${SCORING.pitch.greenCents} 音分（半个半音）就算这一帧命中，最后取命中帧的比例。`
+    + '换气、辅音这些没有音高的瞬间不算在内——它们不是唱错。'
+    + '脚注里的"唱到 X% 的音"是覆盖率：只唱了几个音时命中率会偏高，两个数要一起看。',
+
+  宽容命中: `同一份录音，把容差放宽到 ${SCORING.pitch.amberCents} 音分（一个整半音）再算一次命中率。`
+    + '它和"音准"的差距说明问题的性质：两个都低是唱错了音；宽容高、音准低，说明音是对的，只是不够准。',
+
+  进入: `只看休止或换气之后重新开口的那些音：你的起音时刻与谱面该进入的时刻相差不超过 ${SCORING.entry.toleranceMs} 毫秒算准。`
+    + '数字是"准确进入次数 / 总进入次数"。合唱里最容易出问题的就是这里——一个人早半拍，整段就散了。',
+
+  漏进: `该进的地方，在应进入时刻前 ${SCORING.entry.windowBeforeMs} 毫秒到后 ${SCORING.entry.windowAfterMs} 毫秒这个窗口里，`
+    + '始终没有唱出目标音，就记一次漏进。它记的是"没唱"，不是"唱不准"——所以和音准分开看。',
+
+  节奏: '第二套检测，不看音高：只听声音的能量什么时候起来（起音），所以唱错音但时机对，节奏照样算对。'
+    + `四项加权得出——起音准度 ${SCORING.rhythm.weights.onset * 100}%、时值 ${SCORING.rhythm.weights.duration * 100}%、`
+    + `稳定度 ${SCORING.rhythm.weights.stability * 100}%、进入 ${SCORING.rhythm.weights.entry * 100}%。`
+    + `起音容差随速度变（0.25 拍，夹在 ${SCORING.rhythm.tempoToleranceMinMs}–${SCORING.rhythm.tempoToleranceMaxMs} 毫秒）。`
+    + '检测证据不足时这张卡不出现——不给猜出来的分。',
+
+  时值: `每个音实际唱了多久 ÷ 谱面要求多久。落在 ${SCORING.rhythm.durationOkLow}–${SCORING.rhythm.durationOkHigh} 倍算满分，`
+    + '收得太早或拖太长都扣分。脚注只点名长音：短音的收音时刻本来就测不准，点名会冤枉人。',
+
+  稳定度: '同一乐句里各个音起音偏差的离散程度（占 60%）加上漂移趋势（占 40%）。'
+    + '它看的不是快慢对错，而是稳不稳——整句越唱越赶、或越唱越拖，都会压低这一项。',
+};
