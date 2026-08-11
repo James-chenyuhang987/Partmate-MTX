@@ -9,6 +9,8 @@ export interface NoteModel {
   measure: number;
   part: string;
   lyric: string | null;
+  /** MusicXML voice 编号（同行双 voice 拆分的依据）。本项目新增。 */
+  voice?: string;
 }
 
 export interface TempoMark {

@@ -38,11 +38,17 @@ export function startSessionRecording(nextContext: SessionContext): void {
   frames = [];
 }
 
-export function recordSessionFrame(frame: { t: number; midi: number; conf: number }): void {
+export function recordSessionFrame(
+  frame: { t: number; midi: number; conf: number },
+  /** 调用方已就近选好的参考音（divisi 拍多候选）；不传则内部单选 */
+  expectedOverride?: { midi: number; measure: number } | null,
+): void {
   if (!enabled || !context) return;
 
   const beat = elapsedToBeat(frame.t, 0, context.tempoMarks);
-  const expected = expectedNoteAtBeat(beat, context.notes);
+  const expected = expectedOverride !== undefined
+    ? expectedOverride
+    : expectedNoteAtBeat(beat, context.notes);
   frames.push({
     t: frame.t,
     beat,

@@ -8,7 +8,9 @@ import {
   classifyByCents,
   classifyPitchColor,
   expectedNoteAtBeat,
+  expectedNotesAtBeat,
   isWithinTolerance,
+  nearestExpectedNote,
 } from './accuracy';
 import type { NoteModel } from './score-model';
 
@@ -31,6 +33,30 @@ describe('expectedNoteAtBeat', () => {
   it('returns null in a gap or at note end boundary', () => {
     expect(expectedNoteAtBeat(4, notes)).toBeNull();
     expect(expectedNoteAtBeat(3, notes)?.midi).toBe(64);
+  });
+});
+
+describe('divisi 分支拍的多候选与就近匹配', () => {
+  // 同拍双音（临时分支）：60 与 64 同时在响；长音 55 从更早起、盖住第 1 拍
+  const divisi: NoteModel[] = [
+    { midi: 55, beat_start: 0, duration: 2, measure: 1, part: 'S', lyric: null },
+    { midi: 60, beat_start: 1, duration: 1, measure: 1, part: 'S', lyric: null },
+    { midi: 64, beat_start: 1, duration: 1, measure: 1, part: 'S', lyric: null },
+  ];
+
+  it('expectedNotesAtBeat 收齐同拍与跨拍重叠的所有在响音', () => {
+    expect(expectedNotesAtBeat(1.5, divisi).map((n) => n.midi).sort()).toEqual([55, 60, 64]);
+    expect(expectedNotesAtBeat(0.5, divisi).map((n) => n.midi)).toEqual([55]);
+  });
+
+  it('nearestExpectedNote 按唱到的音就近取：唱哪条线都算对', () => {
+    expect(nearestExpectedNote(1.5, divisi, 63.8)?.midi).toBe(64);
+    expect(nearestExpectedNote(1.5, divisi, 60.4)?.midi).toBe(60);
+  });
+
+  it('八度归一时用八度不敏感距离（低八度唱上线不该被判成下线）', () => {
+    expect(nearestExpectedNote(1.5, divisi, 64 - 12, true)?.midi).toBe(64);
+    expect(nearestExpectedNote(1.5, divisi, 64 - 12, false)?.midi).toBe(55);
   });
 });
 

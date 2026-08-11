@@ -34,7 +34,10 @@ export interface EntryResult {
 }
 
 interface PendingEntry {
-  note: NoteModel;
+  /** 同一时刻的全部合法进入音（临时分支 divisi：唱中任一条线都算进入） */
+  candidates: NoteModel[];
+  /** 实际匹配上的那条线（结果里报它；漏进时报第一条） */
+  matched: NoteModel | null;
   expectedMs: number;
   onsetMs: number | null;
 }
@@ -66,11 +69,27 @@ export class EntryTracker {
   private pending: PendingEntry[];
 
   constructor(notes: NoteModel[], tempoMarks: TempoMark[]) {
-    this.pending = findEntryNotes(notes).map((note) => ({
-      note,
-      expectedMs: beatToSeconds(note.beat_start, tempoMarks, 1) * 1000,
-      onsetMs: null,
-    }));
+    // 进入拍来自 findEntryNotes；但候选音要取全部音符里该拍的所有音——
+    // divisi 分支两条线同时起，findEntryNotes 的间隔逻辑只会留下一条
+    // （第二条与第一条 gap<0），各线独立建进入点又会互判"漏进"。
+    // 一个进入时刻一个进入点，唱中任一条线都算进入。
+    const key = (beat: number): number => Math.round(beat * 1024);
+    const byBeat = new Map<number, NoteModel[]>();
+    for (const note of notes) {
+      const group = byBeat.get(key(note.beat_start));
+      if (group) group.push(note);
+      else byBeat.set(key(note.beat_start), [note]);
+    }
+    const entryBeats = [...new Set(findEntryNotes(notes).map((n) => key(n.beat_start)))];
+    this.pending = entryBeats.map((beatKey) => {
+      const candidates = byBeat.get(beatKey) as NoteModel[];
+      return {
+        candidates,
+        matched: null,
+        expectedMs: beatToSeconds(candidates[0].beat_start, tempoMarks, 1) * 1000,
+        onsetMs: null,
+      };
+    });
   }
 
   /** 喂一帧；返回本帧后新完成判定的进入结果（按时间序）。 */
@@ -80,8 +99,12 @@ export class EntryTracker {
       if (frame.t < entry.expectedMs - WINDOW_BEFORE_MS) continue;
       if (frame.t > entry.expectedMs + WINDOW_AFTER_MS) continue;
       if (frame.conf < MIN_CONF) continue;
-      if (Math.abs(frame.midi - entry.note.midi) <= PITCH_TOLERANCE_SEMITONES) {
+      const hit = entry.candidates.find(
+        (n) => Math.abs(frame.midi - n.midi) <= PITCH_TOLERANCE_SEMITONES,
+      );
+      if (hit) {
         entry.onsetMs = frame.t;
+        entry.matched = hit;
       }
     }
     return this.drainBefore(frame.t);
@@ -112,7 +135,7 @@ export class EntryTracker {
   private toResult(entry: PendingEntry): EntryResult {
     const deviationMs = entry.onsetMs === null ? null : entry.onsetMs - entry.expectedMs;
     return {
-      note: entry.note,
+      note: entry.matched ?? entry.candidates[0],
       expectedMs: entry.expectedMs,
       actualMs: entry.onsetMs,
       deviationMs,

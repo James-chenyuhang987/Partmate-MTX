@@ -99,6 +99,7 @@ export function extractScoreModel(osmd: OpenSheetMusicDisplay): ScoreModel {
             measure: measure?.MeasureNumber ?? 0,
             part: partName,
             lyric: firstLyric(entry),
+            voice: String((voice as AnyObj)?.VoiceId ?? ''),
           });
         }
       }
@@ -235,10 +236,27 @@ export function splitDoubledParts(model: ScoreModel): ScoreModel {
     const partNotes = model.notes.filter((n) => n.part === part);
     const groups = groupByBeat(partNotes);
     const doubles = groups.filter((g) => g.length >= 2).length;
-    const splittable = partNotes.length > 8
+
+    // 双 voice 记谱的判定素材（拆分触发与归属都用）
+    const byVoice = new Map<string, NoteModel[]>();
+    for (const n of partNotes) {
+      const v = n.voice ?? '';
+      const list = byVoice.get(v);
+      if (list) list.push(n);
+      else byVoice.set(v, [n]);
+    }
+    const voiceIds = [...byVoice.keys()];
+    const substantial = (v: string): boolean =>
+      (byVoice.get(v) as NoteModel[]).length >= 8
       && groups.length > 0
-      && doubles / groups.length >= SPLIT_MIN_DOUBLE_RATIO
-      && !isAccompaniment(partNotes);
+      && groupByBeat(byVoice.get(v) as NoteModel[]).length / groups.length >= 0.15;
+    // 双 voice 各自都有实质内容时，即使双音拍占比低也拆（下声部
+    // 只活跃两三成的谱很常见）；和弦式双音仍走占比阈值
+    const voiceSplittable = voiceIds.length === 2 && voiceIds.every(substantial);
+    const splittable = !isAccompaniment(partNotes)
+      && partNotes.length > 8
+      && groups.length > 0
+      && (voiceSplittable || doubles / groups.length >= SPLIT_MIN_DOUBLE_RATIO);
 
     if (!splittable) {
       parts.push(part);
@@ -250,10 +268,28 @@ export function splitDoubledParts(model: ScoreModel): ScoreModel {
     const upper = `${part}·上`;
     const lower = `${part}·下`;
     parts.push(upper, lower);
+
+    // 双 voice 记谱优先按 voice 拆：休止在谱上是明确写着的，下声部
+    // 不唱的段落就该真的没有音——按音高排序那套会把单音拍当"齐唱"
+    // 复制到两边，给休止中的下声部制造成片假判定
+    if (voiceSplittable) {
+      const avg = (v: string): number => {
+        const list = byVoice.get(v) as NoteModel[];
+        return list.reduce((s, n) => s + n.midi, 0) / list.length;
+      };
+      const [hiVoice, loVoice] = avg(voiceIds[0]) >= avg(voiceIds[1])
+        ? voiceIds
+        : [voiceIds[1], voiceIds[0]];
+      for (const n of byVoice.get(hiVoice) as NoteModel[]) notes.push({ ...n, part: upper });
+      for (const n of byVoice.get(loVoice) as NoteModel[]) notes.push({ ...n, part: lower });
+      continue;
+    }
+
+    // 单 voice 和弦记谱：按音高归属，单音拍 = 齐唱（闭式记谱惯例），
+    // 两条线都要唱——不复制会给下声部制造假"漏进"
     for (const g of groups) {
       const sorted = [...g].sort((a, b) => b.midi - a.midi);
       if (sorted.length === 1) {
-        // 单音拍 = 齐唱（闭式记谱惯例），两条线都要唱——不复制会给下声部制造假"漏进"
         notes.push({ ...sorted[0], part: upper }, { ...sorted[0], part: lower });
       } else {
         notes.push({ ...sorted[0], part: upper });

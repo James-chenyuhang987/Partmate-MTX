@@ -23,6 +23,27 @@ describe('findEntryNotes', () => {
   });
 });
 
+describe('EntryTracker · divisi 分支进入', () => {
+  it('同拍两条线并成一个进入点：唱中任一条即准，不再互判漏进', () => {
+    const divisi = [note(0, 1, 69), note(0, 1, 64)]; // 同拍分支
+    const tracker = new EntryTracker(divisi, MARKS);
+    const results = frames([[30, 64], [80, 64], [2000, 40]])
+      .flatMap((f) => tracker.pushFrame(f));
+    expect(results).toHaveLength(1); // 一个进入点，不是两个
+    expect(results[0].verdict).toBe('ok');
+    expect(results[0].note.midi).toBe(64); // 报实际唱的那条线
+  });
+
+  it('两条线都没唱才算漏进', () => {
+    const divisi = [note(0, 1, 69), note(0, 1, 64)];
+    const tracker = new EntryTracker(divisi, MARKS);
+    const results = frames([[30, 50], [80, 50], [2000, 50]])
+      .flatMap((f) => tracker.pushFrame(f));
+    expect(results).toHaveLength(1);
+    expect(results[0].verdict).toBe('missed');
+  });
+});
+
 describe('EntryTracker', () => {
   it('accurate entry within ±150ms', () => {
     const tracker = new EntryTracker(NOTES, MARKS);

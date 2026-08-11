@@ -17,7 +17,7 @@ import { ScoreCursor } from './vendor/sing-attune/cursor';
 import { extractMeasureHitZones, measureBoundaryFromPoint } from './vendor/sing-attune/click-seek';
 import { PitchInterpreter, noteKey } from './vendor/sing-attune/interpretation';
 import { PhraseSummaryTracker, type PhraseSummary } from './vendor/sing-attune/phrase-summary';
-import { expectedNoteAtBeat, MIN_CONFIDENCE_FOR_DOT } from './vendor/sing-attune/accuracy';
+import { MIN_CONFIDENCE_FOR_DOT, nearestExpectedNote } from './vendor/sing-attune/accuracy';
 import { midiToNoteName } from './vendor/sing-attune/note-name';
 import type { NoteModel, ScoreModel } from './vendor/sing-attune/score-model';
 import type { ScoreCursor as ScoreCursorType } from './vendor/sing-attune/cursor';
@@ -919,8 +919,10 @@ async function toggleMic(): Promise<void> {
   await mic.start(ctx, getTimeMs, (frame) => {
     // beat 从（已补偿的）frame.t 反解，而非 engine.currentBeat——单一时间源
     const beat = model ? elapsedToBeat(frame.t, 0, model.tempo_marks) : 0;
-    const expected = expectedNoteAtBeat(beat, sungNotes());
+    // 临时分支（divisi）拍上有 2 个合法参考音：按唱到的音高就近取，
+    // 唱哪条线都算对——武断取一个会把唱另一条线的人整段判红
     const useOctaveNorm = $<HTMLInputElement>('octave-norm').checked;
+    const expected = nearestExpectedNote(beat, sungNotes(), frame.midi, useOctaveNorm);
     const midi = expected && useOctaveNorm && frame.conf >= MIN_CONFIDENCE_FOR_DOT
       ? octaveNormalize(frame.midi, expected.midi)
       : frame.midi;
@@ -928,7 +930,7 @@ async function toggleMic(): Promise<void> {
     // 实时滚动音高图 + 录制（复盘数据源），都用八度归一后的音高
     liveGraph?.pushFrame({ ...frame, midi }, expected?.midi ?? null);
     liveGraph?.autoCenterOnMidi(expected?.midi ?? null);
-    recordSessionFrame({ t: frame.t, midi, conf: frame.conf });
+    recordSessionFrame({ t: frame.t, midi, conf: frame.conf }, expected);
 
     // Live dot：颜色经 3 帧去抖，文字限频 150ms，消除逐帧闪跳
     const dot = $('live-dot');
