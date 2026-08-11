@@ -1206,9 +1206,15 @@ async function scanImport(file: File, hints?: PartHints): Promise<void> {
     await loadScore(new File([blob], name), true, hints);
     // 服务端在原始 XML 上做的时值校验（OSMD 解析会把溢出归一化，前端看不到）
     const suspects = resp.headers.get('x-suspect-measures');
-    $('omr-suspects').textContent = suspects
+    // 对谱核对表：印刷小节号进不了 XML，页边界是仅存锚点——拿纸质谱
+    // 对每页页首的印刷号，30 秒定位小节错位发生在哪一页
+    const pageStarts = (resp.headers.get('x-page-starts') ?? '').split(',').filter(Boolean);
+    $('omr-suspects').textContent = (suspects
       ? ` 系统检测到第 ${suspects.split(',').join('、')} 小节时值异常，校对时重点检查。`
-      : '';
+      : '')
+      + (pageStarts.length > 1
+        ? ` 各页起始小节：${pageStarts.map((m, i) => `第${i + 1}页=${m}`).join('、')}——请与纸质谱页首的印刷小节号核对，对不上的那一页里有小节切分错误。`
+        : '');
     const mergedCount = Number(resp.headers.get('x-merged-count') ?? 1);
     const normalizedVocalParts = Number(resp.headers.get('x-normalized-vocal-parts') ?? 0);
     const prunedParts = (resp.headers.get('x-pruned-parts') ?? '').split(',').filter(Boolean);

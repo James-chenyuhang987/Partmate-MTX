@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixZeroDurationRests, mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
+import { fixZeroDurationRests, mergeMusicXml, naturalSort, pageStartMeasures } from './merge-musicxml.mjs';
 
 /** parts: [{id, name, clef?}]；octave 按声部序号区分，用于查"串声部" */
 function movement(parts, measuresPerPart, { time } = {}) {
@@ -113,6 +113,28 @@ describe('mergeMusicXml', () => {
   it('single input passes through untouched', () => {
     const m = movement([VOICE], 5);
     expect(mergeMusicXml([m])).toEqual({ xml: m, merged: 1, padded: 0 });
+  });
+});
+
+describe('pageStartMeasures', () => {
+  it('第 1 页取首小节，其后每个 new-page 取所在小节号', () => {
+    const xml = '<score-partwise><part id="P1">'
+      + '<measure number="1"><note/></measure>'
+      + '<measure number="2"><note/></measure>'
+      + '<measure number="3"><print new-page="yes"/><note/></measure>'
+      + '<measure number="4"><note/></measure>'
+      + '<measure number="7"><print new-page="yes" new-system="yes"/><note/></measure>'
+      + '</part></score-partwise>';
+    expect(pageStartMeasures(xml)).toEqual(['1', '3', '7']);
+  });
+
+  it('无 print 标记（单页/图片）返回仅首小节', () => {
+    const xml = '<score-partwise><part id="P1"><measure number="1"/><measure number="2"/></part></score-partwise>';
+    expect(pageStartMeasures(xml)).toEqual(['1']);
+  });
+
+  it('空文档返回空', () => {
+    expect(pageStartMeasures('<score-partwise></score-partwise>')).toEqual([]);
   });
 });
 

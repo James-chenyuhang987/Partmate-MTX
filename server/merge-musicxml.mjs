@@ -38,6 +38,31 @@ export function fixZeroDurationRests(xml) {
   });
 }
 
+/**
+ * 各页起始小节号（从首个声部的 <print new-page> 标记读）。
+ * 印刷小节号进不了 XML（OCR 当噪声丢了），页边界是仅存的对谱锚点：
+ * 用户拿纸质谱对每页页首的印刷号，30 秒定位小节错位发生在哪一页。
+ */
+export function pageStartMeasures(xml) {
+  const part = xml.match(/<part\s+[^>]*>[\s\S]*?<\/part>/)?.[0];
+  if (!part) return [];
+  const starts = [];
+  let current = '';
+  let firstSeen = false;
+  for (const m of part.matchAll(/<measure[^>]*number="([^"]+)"|<print[^>]*new-page="yes"[^>]*\/?>/g)) {
+    if (m[1] !== undefined) {
+      current = m[1];
+      if (!firstSeen) {
+        starts.push(current); // 第 1 页 = 第一个小节
+        firstSeen = true;
+      }
+    } else if (firstSeen) {
+      starts.push(current); // new-page 出现在页首小节开头，此时 current 即该页首小节
+    }
+  }
+  return starts;
+}
+
 /** mvt2 排在 mvt10 前面的自然序 */
 export function naturalSort(paths) {
   return [...paths].sort((a, b) =>

@@ -22,7 +22,7 @@ import { join, extname, normalize, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { allowedMeasures, parseModelJson, validateModelOutput } from './explain-guard.mjs';
-import { fixZeroDurationRests, mergeMusicXml, naturalSort } from './merge-musicxml.mjs';
+import { fixZeroDurationRests, mergeMusicXml, naturalSort, pageStartMeasures } from './merge-musicxml.mjs';
 import { normalizeVocalParts, parseVocalPartsHint } from './normalize-vocal-parts.mjs';
 
 // 本地开发从 .env 读密钥（容器里走 compose 的 env_file）；文件不存在就跳过
@@ -682,6 +682,7 @@ async function processOmrJob(theJob) {
         }
       }
       suspects = suspectMeasures(xml);
+      theJob.pageStarts = pageStartMeasures(xml); // 对谱核对锚点（印刷小节号进不了 XML）
       payload = Buffer.from(xml, 'utf8');
       ext = '.musicxml';
     } catch {
@@ -836,6 +837,7 @@ const server = createServer(async (req, res) => {
         'x-result-ext': theJob.resultExt,
         'x-engine': theJob.engine,
         'x-suspect-measures': theJob.suspects.join(','),
+        'x-page-starts': (theJob.pageStarts ?? []).join(','),
         'x-merged-count': String(theJob.mergedCount ?? 1),
       };
       if (theJob.normalizedVocalParts) {
