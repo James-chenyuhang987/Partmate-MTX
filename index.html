@@ -211,6 +211,10 @@
             <p id="recurring-note" hidden></p>
             <p id="coach-note" hidden></p>
             <div id="confidence-note" hidden></div>
+            <div id="recording-row" class="rec-row" hidden>
+              <span id="recording-meta"></span>
+              <button id="submit-recording-btn" title="自愿提交：只有你点这个按钮，录音才会离开你的浏览器">🎙 提交给指挥</button>
+            </div>
             <div id="review-scroll">
               <canvas id="review-canvas"></canvas>
             </div>
@@ -301,6 +305,16 @@
             </span>
           </div>
           <div id="heatmap"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span>
+              <b>团员录音</b>
+              <i>团员在复盘页自愿提交的跟唱录音——听原声，判断检测之外的问题</i>
+            </span>
+          </div>
+          <div id="recordings-list"><p class="pane-empty">还没有提交的录音。</p></div>
         </section>
       </main>
     </div>

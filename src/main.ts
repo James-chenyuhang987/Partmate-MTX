@@ -761,9 +761,103 @@ function pause(): void {
   if (rafId !== null) cancelAnimationFrame(rafId);
 }
 
+// ── 录音提交（自愿）────────────────────────────────────────────────────────
+// 默认只存结构化音高帧、不存原始录音（战略文档 §16）；本功能是显式例外：
+// 团员点「提交给指挥」才上传——按钮即同意，不点即丢弃（仅内存，换次即清）。
+let takeRecorder: MediaRecorder | null = null;
+let takeChunks: Blob[] = [];
+let takeRecStartMs = 0;
+/** 最近一次跟唱的录音（内存暂存，等用户决定是否提交） */
+let lastTakeAudio: { blob: Blob; mime: string; durationS: number; startedAt: number } | null = null;
+
+function startTakeAudioCapture(): void {
+  const stream = mic.mediaStream;
+  if (!stream || typeof MediaRecorder === 'undefined') return;
+  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+    .find((m) => MediaRecorder.isTypeSupported(m));
+  if (!mime) return;
+  try {
+    takeChunks = [];
+    takeRecStartMs = performance.now();
+    takeRecorder = new MediaRecorder(stream, { mimeType: mime });
+    takeRecorder.ondataavailable = (e) => { if (e.data.size > 0) takeChunks.push(e.data); };
+    takeRecorder.start(1000);
+  } catch {
+    takeRecorder = null; // 老浏览器：不支持就没有提交按钮，功能静默降级
+  }
+}
+
+function stopTakeAudioCapture(): void {
+  if (!takeRecorder) return;
+  const recorder = takeRecorder;
+  const durationS = Math.round((performance.now() - takeRecStartMs) / 1000);
+  takeRecorder = null;
+  recorder.onstop = () => {
+    if (takeChunks.length === 0) return;
+    const mime = recorder.mimeType || 'audio/webm';
+    const blob = new Blob(takeChunks, { type: mime });
+    takeChunks = [];
+    if (blob.size < 20_000) return; // 不到一两秒的误触不留
+    lastTakeAudio = { blob, mime, durationS, startedAt: Date.now() };
+    updateRecordingRow();
+  };
+  try { recorder.stop(); } catch { /* 已停 */ }
+}
+
+/** 复盘区的录音行：有录音才显示；提交后显示回执。 */
+function updateRecordingRow(submittedText = ''): void {
+  const row = $('recording-row');
+  const btn = $<HTMLButtonElement>('submit-recording-btn');
+  row.hidden = lastTakeAudio === null;
+  if (lastTakeAudio === null) return;
+  const kb = Math.round(lastTakeAudio.blob.size / 1024);
+  $('recording-meta').textContent = submittedText !== ''
+    ? submittedText
+    : `本次跟唱录音 ${kb}KB——仅存在你的浏览器里；提交后指挥可在指挥端收听`;
+  btn.disabled = submittedText !== '';
+  btn.textContent = submittedText !== '' ? '已提交' : '🎙 提交给指挥';
+}
+
+async function submitRecording(): Promise<void> {
+  if (!lastTakeAudio || !model) return;
+  const member = $<HTMLInputElement>('member-name').value.trim();
+  if (member === '') {
+    $('recording-meta').textContent = '请先在「练习设置」里填名字，指挥才知道是谁的录音';
+    return;
+  }
+  const btn = $<HTMLButtonElement>('submit-recording-btn');
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    const resp = await fetch('/api/recording', {
+      method: 'POST',
+      body: lastTakeAudio.blob,
+      headers: {
+        'content-type': lastTakeAudio.mime,
+        'x-member': encodeURIComponent(member),
+        'x-piece': encodeURIComponent(model.title || '未命名'),
+        'x-part': encodeURIComponent(selectedPart),
+        'x-duration': String(lastTakeAudio.durationS),
+      },
+    });
+    if (!resp.ok) {
+      const detail = (await resp.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(detail?.error ?? `HTTP ${resp.status}`);
+    }
+    updateRecordingRow('✓ 已提交给指挥（指挥端「团员录音」可收听）');
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = '🎙 提交给指挥';
+    $('recording-meta').textContent = `提交失败：${err instanceof Error ? err.message : err}——稍后再试`;
+  }
+}
+
+$('submit-recording-btn').addEventListener('click', () => { void submitRecording(); });
+
 /** 停麦（不出复盘）；曲终自动停与手动停止共用。 */
 function stopMic(): void {
   if (!mic.running) return;
+  stopTakeAudioCapture(); // 先收录音（stop 后流的轨道就没了）
   mic.stop();
   $<HTMLButtonElement>('mic-btn').textContent = '开始跟唱';
   $('pitch-graph').hidden = true;
@@ -1006,6 +1100,9 @@ async function toggleMic(): Promise<void> {
     }
   });
   btn.textContent = '停止跟唱';
+  lastTakeAudio = null; // 新一遍开始：上一遍的暂存作废
+  updateRecordingRow();
+  startTakeAudioCapture();
 }
 
 function renderEntryResult(r: EntryResult): void {
@@ -1391,7 +1488,57 @@ nameInput.addEventListener('input', () => {
 interface PieceInfo { pieceTitle: string; memberCount: number; maxMeasure: number }
 let pieces: PieceInfo[] = [];
 
+interface RecordingInfo {
+  id: string; member: string; piece: string; part: string;
+  durationS: number | null; size: number; at: number;
+}
+
+/** 指挥端「团员录音」列表：播放 + 删除（听完清理，磁盘有保险丝）。 */
+async function loadRecordingsList(): Promise<void> {
+  const box = $('recordings-list');
+  let list: RecordingInfo[] = [];
+  try {
+    list = (await (await fetch('/api/recordings')).json()) as RecordingInfo[];
+  } catch { /* 服务不可用时保持空态 */ }
+  box.textContent = '';
+  if (list.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'pane-empty';
+    empty.textContent = '还没有提交的录音——团员在「练习反馈」页可以自愿提交本次跟唱。';
+    box.append(empty);
+    return;
+  }
+  for (const rec of list) {
+    const row = document.createElement('div');
+    row.className = 'rec-item';
+    const who = document.createElement('span');
+    who.className = 'rec-who';
+    who.textContent = `${rec.member} · ${rec.part}`;
+    const what = document.createElement('span');
+    what.className = 'rec-when';
+    const when = new Date(rec.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    what.textContent = `${rec.piece || '未命名'} · ${when}`
+      + (rec.durationS ? ` · ${rec.durationS}s` : '');
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.preload = 'none'; // 别一进页面就拉全部音频
+    audio.src = `/api/recording?id=${rec.id}`;
+    const del = document.createElement('button');
+    del.className = 'mini';
+    del.textContent = '✕';
+    del.title = '删除这条录音';
+    del.addEventListener('click', () => {
+      void fetch(`/api/recording?id=${rec.id}`, { method: 'DELETE' })
+        .then(() => loadRecordingsList())
+        .catch(() => {});
+    });
+    row.append(who, what, audio, del);
+    box.append(row);
+  }
+}
+
 async function loadConductorPage(): Promise<void> {
+  void loadRecordingsList();
   const select = $<HTMLSelectElement>('piece-select');
   const prev = select.value;
   try {

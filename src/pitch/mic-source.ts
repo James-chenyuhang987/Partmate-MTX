@@ -24,6 +24,11 @@ export class MicPitchSource {
     return this.timer !== null;
   }
 
+  /** 当前麦克风流（录音提交功能要并联 MediaRecorder）；未开麦为 null。 */
+  get mediaStream(): MediaStream | null {
+    return this.stream;
+  }
+
   /**
    * @param getTimeMs playback-clock timestamp for each frame; return null to
    *                  skip emission (e.g. while paused).

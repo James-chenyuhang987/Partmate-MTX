@@ -661,6 +661,35 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 #confidence-note li { margin: 0.35rem 0; }
 #confidence-note .cn-guide { color: var(--muted-fg); }
 
+/* 录音提交行（复盘区）与指挥端录音列表 */
+.rec-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.85rem;
+  background: rgba(238, 242, 247, 0.04);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  color: var(--muted-fg);
+}
+.rec-row span { flex: 1; min-width: 200px; }
+.rec-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.87rem;
+}
+.rec-item:last-child { border-bottom: 0; }
+.rec-item audio { height: 34px; max-width: 260px; }
+.rec-item .rec-who { min-width: 130px; }
+.rec-item .rec-when { color: var(--muted-fg); font-size: 0.78rem; font-family: var(--font-data); }
+
 /* 卷帘也是纸（review-view.ts 里的配色是浅底方案） */
 #review-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fbfaf6; }
 #review-canvas { height: 260px; display: block; }

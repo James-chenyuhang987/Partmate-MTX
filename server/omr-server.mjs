@@ -343,6 +343,32 @@ async function saveMatrix() {
   await writeFile(MATRIX_PATH, JSON.stringify([...matrix.values()]));
 }
 
+// ── 团员自愿提交的跟唱录音（指挥端收听）──────────────────────────────────────
+// 隐私边界：只有团员在复盘页点「提交给指挥」才会有内容到这里（按钮即同意）；
+// 系统其余部分只存结构化音高帧。文件落 data/ 卷（重建不丢），指挥可删。
+const RECORDINGS_DIR = join(DATA_DIR, 'recordings');
+const RECORDINGS_INDEX = join(DATA_DIR, 'recordings.json');
+const MAX_RECORDING_BYTES = 30 * 1024 * 1024; // ~30 分钟 opus，足够整曲
+const MAX_RECORDINGS = 200; // 磁盘保险丝：超了拒收，提示指挥清理
+
+let recordings = [];
+try {
+  recordings = JSON.parse(await readFile(RECORDINGS_INDEX, 'utf8'));
+  console.log(`[rec] loaded ${recordings.length} recordings`);
+} catch { /* 首次运行无文件 */ }
+
+async function saveRecordingsIndex() {
+  await execFileP('mkdir', ['-p', RECORDINGS_DIR]);
+  await writeFile(RECORDINGS_INDEX, JSON.stringify(recordings));
+}
+
+const RECORDING_EXT = { 'audio/webm': '.webm', 'audio/mp4': '.m4a', 'audio/ogg': '.ogg' };
+
+function recordingExt(contentType) {
+  const base = String(contentType ?? '').split(';')[0].trim();
+  return RECORDING_EXT[base] ?? '.webm';
+}
+
 function handleReport(body) {
   const { memberName, pieceTitle, part, scores } = body;
   if (typeof memberName !== 'string' || !memberName.trim()
@@ -871,6 +897,76 @@ const server = createServer(async (req, res) => {
       }
       res.writeHead(200, resultHeaders);
       res.end(theJob.resultData);
+      return;
+    }
+    // ── 团员录音：提交 / 列表 / 播放 / 删除 ──
+    if (req.method === 'POST' && req.url === '/api/recording') {
+      if (recordings.length >= MAX_RECORDINGS) {
+        res.writeHead(507, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '服务器录音已满，请指挥在指挥端清理后再提交' }));
+        return;
+      }
+      const contentType = req.headers['content-type'] ?? 'audio/webm';
+      const body = await readBody(req);
+      if (body.length > MAX_RECORDING_BYTES) {
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '录音太长（上限约 30 分钟）' }));
+        return;
+      }
+      const rec = {
+        id: randomUUID(),
+        member: decodeURIComponent(req.headers['x-member'] ?? '').slice(0, 40) || '匿名',
+        piece: decodeURIComponent(req.headers['x-piece'] ?? '').slice(0, 80),
+        part: decodeURIComponent(req.headers['x-part'] ?? '').slice(0, 40),
+        durationS: Number(req.headers['x-duration']) || null,
+        size: body.length,
+        contentType: String(contentType).split(';')[0].trim() || 'audio/webm',
+        at: Date.now(),
+      };
+      await execFileP('mkdir', ['-p', RECORDINGS_DIR]);
+      await writeFile(join(RECORDINGS_DIR, rec.id + recordingExt(contentType)), body);
+      recordings.push(rec);
+      await saveRecordingsIndex();
+      console.log(`[rec] 收到录音 ${rec.member}/${rec.piece}/${rec.part}（${Math.round(rec.size / 1024)}KB）`);
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ id: rec.id }));
+      return;
+    }
+    if (req.method === 'GET' && req.url?.startsWith('/api/recordings')) {
+      const piece = new URL(req.url, 'http://x').searchParams.get('piece');
+      const list = recordings
+        .filter((r) => !piece || r.piece === piece)
+        .sort((a, b) => b.at - a.at)
+        .map(({ id, member, piece: p, part, durationS, size, at }) => ({ id, member, piece: p, part, durationS, size, at }));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(list));
+      return;
+    }
+    if ((req.method === 'GET' || req.method === 'DELETE') && req.url?.startsWith('/api/recording?')) {
+      const id = new URL(req.url, 'http://x').searchParams.get('id');
+      const rec = recordings.find((r) => r.id === id);
+      if (!rec) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '录音不存在或已删除' }));
+        return;
+      }
+      const file = join(RECORDINGS_DIR, rec.id + recordingExt(rec.contentType));
+      if (req.method === 'DELETE') {
+        recordings = recordings.filter((r) => r.id !== id);
+        await saveRecordingsIndex();
+        void execFileP('rm', ['-f', file]).catch(() => {});
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      try {
+        const data = await readFile(file);
+        res.writeHead(200, { 'content-type': rec.contentType, 'content-length': data.length });
+        res.end(data);
+      } catch {
+        res.writeHead(410, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: '录音文件丢失' }));
+      }
       return;
     }
     // 识别任务的配套控制：暂停（SIGSTOP 冻结引擎，不烧 CPU）/ 继续 / 取消。
