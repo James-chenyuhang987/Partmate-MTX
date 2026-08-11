@@ -9,8 +9,9 @@
  * 待教师黄金集建立后在其上校准迭代（文档 §3.3）。
  */
 
-/** 判定口径版本：任何阈值变更必须升版本（历史记录/上报都携带它） */
-export const SCORING_VERSION = 'v1';
+/** 判定口径版本：任何阈值变更必须升版本（历史记录/上报都携带它）
+ *  v2：并入 part-mate-flow 的节奏检测栈（起音 DP 匹配 + Huber 评分） */
+export const SCORING_VERSION = 'v2';
 
 export const SCORING = {
   /** 音准（帧级）：唱出音高与参考音的偏差 */
@@ -97,6 +98,34 @@ export const SCORING = {
   /** 小节分（喂热力图/历史）：参与统计的帧最低置信度 */
   measureScore: {
     minConf: 0.55,
+  },
+
+  /**
+   * 节奏检测（v2 并入，算法来自 part-mate-flow 原型）：
+   * 声学起音（能量上升/谱通量峰/音高变化三路候选）经单调 DP 匹配到参考音，
+   * 起音偏差走 Huber 三段映射，四子项加权出节奏分。
+   */
+  rhythm: {
+    /** 起音搜索窗：参考起音 ±600ms 内收集候选 */
+    matchWindowMs: 600,
+    /** DP 里跳过（漏唱）一个参考音的代价 */
+    missedPenalty: 100,
+    /** 视为起音的最低 RMS（低于此为环境底噪） */
+    minRmsForOnset: 0.012,
+    /** 常规音起音容差：0.25 拍，夹在 [100, 180]ms（节拍自适应） */
+    tempoToleranceMinMs: 100,
+    tempoToleranceMaxMs: 180,
+    tempoToleranceBeatRatio: 0.25,
+    /** Huber 三段：|Δt|/τ ≤ 0.5 → 100 分；0.5–2.0 线性衰减到 0；> 2.0 → 0 */
+    huberFullZone: 0.5,
+    huberZeroZone: 2.0,
+    /** 时值完整度：实际/期望 ∈ [0.8, 1.2] 满分，两侧线性衰减 */
+    durationOkLow: 0.8,
+    durationOkHigh: 1.2,
+    /** 节奏分权重：起音 45% + 时值 20% + 稳定 20% + 进入 15%（战略文档 §4.4） */
+    weights: { onset: 0.45, duration: 0.2, stability: 0.2, entry: 0.15 },
+    /** 装饰音/极短音（< 0.25 拍）不参与判定 */
+    minJudgeableBeats: 0.25,
   },
 
   /**

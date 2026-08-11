@@ -37,6 +37,10 @@ import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { detectFatigue } from './pitch/fatigue';
 import { assessTakeEvidence, type EvidenceAssessment } from './pitch/evidence';
+import { FeatureExtractor } from './rhythm/feature-extractor';
+import { matchOnsets, type FeatureFrame } from './rhythm/onset-detector';
+import { buildRhythmScoreModel } from './rhythm/score-events';
+import { evaluateRhythm, type RhythmResult } from './rhythm/rhythm-evaluator';
 import { buildObservation } from './pitch/observation';
 import {
   buildPrescriptions, RETEST_PASS_PCT, retestPassed, type GuideLevel, type Prescription,
@@ -192,6 +196,20 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   // 证据强度评估：信号弱时不装作确定（低置信框 + 跳过 LLM 点评）
   const evidence = assessTakeEvidence(frames, sungNotes());
   renderConfidenceNote(evidence);
+
+  // 节奏维度（第二证据源）：声学起音 DP 匹配 + Huber 评分。
+  // 只在真唱（有特征帧）时可算；合成帧调试与证据不足时诚实缺席
+  let rhythm: RhythmResult | null = null;
+  if (model && takeFeatureFrames.length >= 50) {
+    const rhythmModel = buildRhythmScoreModel(sungNotes(), model.tempo_marks);
+    const onsetPitchFrames = frames.map((f) => ({
+      t: f.t,
+      midi: f.midi ?? 0,
+      voiced: f.midi !== null && f.conf >= SCORING.pitch.dotMinConf,
+    }));
+    const matched = matchOnsets(rhythmModel, takeFeatureFrames, onsetPitchFrames);
+    rhythm = evaluateRhythm(rhythmModel, matched);
+  }
   // 偏向声部诊断（核心差异化：被谁带跑）
   const biasSpans = model ? analyzeBias(frames, sungNotes(), model.notes, selectedPart) : [];
   const biasText = biasSpans
@@ -277,6 +295,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   lastTake = {
     frames,
     summary: {
+      rhythm,
       within50Pct: stats.within50Pct,
       within100Pct: stats.within100Pct,
       worstMeasure: stats.worstMeasure,
@@ -448,6 +467,7 @@ function startTakeRecording(): void {
   });
   // 进入检测只在真唱时开——只听不唱不该刷"漏进"
   entryTracker = new EntryTracker(sungNotes(), model.tempo_marks);
+  takeFeatureFrames = [];
   takeEntries = [];
   takeGuideLevel = guideLevel;
 }
@@ -490,6 +510,7 @@ async function loadScore(source: File | string, fromOmr = false, hints?: PartHin
   w.__model = () => model;
   w.__demoTrack = () => demoTrack;
   w.__loadOmr = (url: string, hints?: PartHints) => loadScore(url, true, hints); // 模拟 OMR 导入路径
+  w.__setFeatureFrames = (ff: FeatureFrame[]) => { takeFeatureFrames = ff; }; // 无麦环境验证节奏链
   w.__cursor = () => cursor;
 
   buildMeasureMap(model);
@@ -767,6 +788,10 @@ function pause(): void {
 let takeRecorder: MediaRecorder | null = null;
 let takeChunks: Blob[] = [];
 let takeRecStartMs = 0;
+
+/** 声学特征帧（第二证据源：起音/节奏检测；与音高帧同时间域） */
+let featureExtractor: FeatureExtractor | null = null;
+let takeFeatureFrames: FeatureFrame[] = [];
 /** 最近一次跟唱的录音（内存暂存，等用户决定是否提交） */
 let lastTakeAudio: { blob: Blob; mime: string; durationS: number; startedAt: number } | null = null;
 
@@ -858,6 +883,8 @@ $('submit-recording-btn').addEventListener('click', () => { void submitRecording
 function stopMic(): void {
   if (!mic.running) return;
   stopTakeAudioCapture(); // 先收录音（stop 后流的轨道就没了）
+  featureExtractor?.stop();
+  featureExtractor = null;
   mic.stop();
   $<HTMLButtonElement>('mic-btn').textContent = '开始跟唱';
   $('pitch-graph').hidden = true;
@@ -1103,6 +1130,11 @@ async function toggleMic(): Promise<void> {
   lastTakeAudio = null; // 新一遍开始：上一遍的暂存作废
   updateRecordingRow();
   startTakeAudioCapture();
+  // 声学特征并联（与 pitchy 共用 AnalyserNode、同一播放时钟）
+  if (mic.analyserNode) {
+    featureExtractor = new FeatureExtractor(mic.analyserNode, getTimeMs);
+    featureExtractor.start((frame) => { takeFeatureFrames.push(frame); });
+  }
 }
 
 function renderEntryResult(r: EntryResult): void {
@@ -1604,6 +1636,7 @@ if (location.hash === '#conductor' || location.hash === '#practice') {
 
 /** 本次跟唱留下的成绩（分步面板按需重绘要用） */
 interface TakeSummary {
+  rhythm: RhythmResult | null;
   within50Pct: number;
   within100Pct: number;
   worstMeasure: number | null;
@@ -1822,6 +1855,35 @@ function renderFeedbackPane(): void {
     metricCard('漏进', String(s.missed), '', s.missed === 0 ? '没有漏唱' : '窗口内没唱出目标音',
       s.missed === 0 ? 'var(--green)' : 'var(--vermilion)'),
   );
+
+  // 节奏维度（声学起音）：合成帧调试/证据不足时诚实缺席
+  const r = s.rhythm;
+  if (r && r.rhythmScore !== null) {
+    grid.append(
+      metricCard('节奏', String(r.rhythmScore), '', `起音均差 ${r.avgAbsOnsetErrorMs}ms · 覆盖 ${Math.round(r.coverage * 100)}%`, scoreColor(r.rhythmScore)),
+      metricCard('时值', String(r.durationScore), '', r.durationShortCount > 0 ? `${r.durationShortCount} 个音收得偏早` : '时值保持完整', scoreColor(r.durationScore)),
+      metricCard('稳定度', String(r.stabilityScore), '', '乐句内不赶不拖', scoreColor(r.stabilityScore)),
+    );
+    if (r.issues.length > 0) {
+      const issueCard = document.createElement('div');
+      issueCard.className = 'metric-card wide';
+      const body = document.createElement('div');
+      body.className = 'mc-body';
+      const title = document.createElement('div');
+      title.className = 'mc-title';
+      title.textContent = '节奏细节';
+      body.append(title);
+      for (const issue of r.issues.slice(0, 3)) {
+        const line = document.createElement('p');
+        line.textContent = `· ${issue.message}`;
+        body.append(line);
+      }
+      issueCard.append(body);
+      grid.append(issueCard);
+    }
+  } else if (r) {
+    grid.append(metricCard('节奏', '—', '', '起音检测不足，本次不评', 'var(--muted-fg)'));
+  }
 }
 
 // ── 第 4 步：无引导复测 ───────────────────────────────────────────────────────

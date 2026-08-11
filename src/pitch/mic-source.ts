@@ -19,6 +19,7 @@ export class MicPitchSource {
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private analyser: AnalyserNode | null = null;
 
   get running(): boolean {
     return this.timer !== null;
@@ -27,6 +28,11 @@ export class MicPitchSource {
   /** 当前麦克风流（录音提交功能要并联 MediaRecorder）；未开麦为 null。 */
   get mediaStream(): MediaStream | null {
     return this.stream;
+  }
+
+  /** 分析结点（声学特征提取与音高检测共用，省一条音频图分支）。 */
+  get analyserNode(): AnalyserNode | null {
+    return this.analyser;
   }
 
   /**
@@ -54,7 +60,10 @@ export class MicPitchSource {
     this.source = ctx.createMediaStreamSource(this.stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = FFT_SIZE;
+    // 谱通量要少平滑（只影响频域读数，pitchy 读时域不受影响）
+    analyser.smoothingTimeConstant = 0.2;
     this.source.connect(analyser);
+    this.analyser = analyser;
 
     const buf = new Float32Array(FFT_SIZE);
     const detector = PitchDetector.forFloat32Array(FFT_SIZE);
@@ -79,6 +88,7 @@ export class MicPitchSource {
     }
     this.source?.disconnect();
     this.source = null;
+    this.analyser = null;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
   }
