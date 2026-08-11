@@ -55,6 +55,11 @@ export function findNoteEl(
   measureNumber: string | number,
   beatInMeasure: number,
   midi: number,
+  /**
+   * voice 号。缺了它，双 voice 谱上"同拍同音高"的两个音无法区分——
+   * 点分支线的音会改到主线那个（实测真实 OMR 谱 184 音里 3 处踩中）。
+   */
+  voice?: string,
 ): Element | null {
   const part = doc.querySelectorAll('part')[partIndex];
   if (!part) return null;
@@ -88,14 +93,18 @@ export function findNoteEl(
       const noteStart = isChord ? cursor - dur : cursor; // chord 音与前一音同时刻
       const elMidi = noteElMidi(el);
       if (elMidi === midi) {
-        const dist = Math.abs(noteStart / divisions - beatInMeasure);
+        // voice 不符时罚一个大数：同 voice 的候选永远优先，实在没有再退让
+        const voiceMismatch = voice !== undefined && noteVoice(el) !== voice;
+        const dist = Math.abs(noteStart / divisions - beatInMeasure) + (voiceMismatch ? 100 : 0);
         if (best === null || dist < best.dist) best = { el, dist };
       }
       if (!isChord) cursor += dur;
     }
   }
-  // 偏移差超过一拍视为没找到（避免改错音）
-  return best !== null && best.dist <= 1 ? best.el : null;
+  if (best === null) return null;
+  // 偏移差超过一拍视为没找到（避免改错音）；voice 罚分后 >100 = 只剩异 voice 候选
+  const offBy = best.dist >= 100 ? best.dist - 100 : best.dist;
+  return offBy <= 1 ? best.el : null;
 }
 
 // ── 换声部（跨谱表搬音 / 切分支线）─────────────────────────────────────────
@@ -120,6 +129,66 @@ export function divisionsAt(doc: Document, partIndex: number, measureNumber: str
     if (m.getAttribute('number') === String(measureNumber)) break;
   }
   return divisions;
+}
+
+function gcd(a: number, b: number): number {
+  let x = a;
+  let y = b;
+  while (y !== 0) [x, y] = [y, x % y];
+  return x;
+}
+
+/**
+ * 把某小节的 divisions 提升到能容纳 needed（取最小公倍数），整小节时值同步放大。
+ *
+ * 两个谱表的 divisions 常互不整除（本例源 12、目标 4），旧实现遇到就直接
+ * 拒绝搬音——绝大多数音都动不了。提升 divisions 是 MusicXML 的标准做法。
+ * 注意 divisions 会被后续小节继承：改完必须在下一小节补回原值，否则整份
+ * 谱子从这里开始时值全错。
+ */
+function ensureDivisions(
+  doc: Document, partIndex: number, measureNumber: string | number, needed: number,
+): number {
+  const current = divisionsAt(doc, partIndex, measureNumber);
+  const scaled = (current * needed) / gcd(current, needed); // lcm
+  if (scaled === current) return current;
+  const factor = scaled / current;
+  const measure = measureOf(doc, partIndex, measureNumber);
+  if (!measure) return current;
+
+  for (const el of measure.querySelectorAll('duration, offset')) {
+    const value = Number(el.textContent);
+    if (Number.isFinite(value)) el.textContent = String(value * factor);
+  }
+  const divEl = measure.querySelector('attributes > divisions');
+  if (divEl) divEl.textContent = String(scaled);
+  else {
+    const div = doc.createElement('divisions');
+    div.textContent = String(scaled);
+    const attrs = measure.querySelector(':scope > attributes');
+    if (attrs) attrs.prepend(div);
+    else {
+      const wrap = doc.createElement('attributes');
+      wrap.append(div);
+      measure.prepend(wrap);
+    }
+  }
+
+  // 后续小节继承 divisions：在下一个没自己声明的小节里补回原值
+  let next = measure.nextElementSibling;
+  while (next && next.tagName !== 'measure') next = next.nextElementSibling;
+  if (next && next.querySelector('attributes > divisions') === null) {
+    const div = doc.createElement('divisions');
+    div.textContent = String(current);
+    const attrs = next.querySelector(':scope > attributes');
+    if (attrs) attrs.prepend(div);
+    else {
+      const wrap = doc.createElement('attributes');
+      wrap.append(div);
+      next.prepend(wrap);
+    }
+  }
+  return scaled;
 }
 
 /** 小节内走谱到末尾时的游标（divisions 单位）——插入前要先 backup 回头。 */
@@ -197,27 +266,42 @@ function voiceOccupiedAt(measure: Element, voice: string, beat: number, division
   return false;
 }
 
+/** 搬音结果：成功给出落到的 voice，失败给出人能看懂的原因 */
+export type MoveResult = { ok: true; voice: string } | { ok: false; reason: string };
+
 /**
  * 把选中音符搬到另一个声部（谱表）的同小节同拍。
- * 时值按两边 divisions 换算；换算不出整数就放弃（不猜）。
- * @returns 成功时返回落到的 voice，失败返回 null
+ * 两边 divisions 互不整除时提升目标小节的 divisions（标准做法），
+ * 只有装饰音（无时值）等真的搬不了的才拒绝。
  */
 export function moveNoteToPart(
   doc: Document,
-  from: { partIndex: number; measureNumber: string | number; beatInMeasure: number; midi: number },
+  from: { partIndex: number; measureNumber: string | number; beatInMeasure: number; midi: number; voice?: string },
   targetPartIndex: number,
-): string | null {
-  const note = findNoteEl(doc, from.partIndex, from.measureNumber, from.beatInMeasure, from.midi);
+): MoveResult {
+  const note = findNoteEl(doc, from.partIndex, from.measureNumber, from.beatInMeasure, from.midi, from.voice);
   const target = measureOf(doc, targetPartIndex, from.measureNumber);
-  if (!note || !target) return null;
+  if (!note) return { ok: false, reason: '找不到这个音符（重新点一下）' };
+  if (!target) return { ok: false, reason: `目标谱表没有第 ${from.measureNumber} 小节` };
 
   const srcDiv = divisionsAt(doc, from.partIndex, from.measureNumber);
-  const tgtDiv = divisionsAt(doc, targetPartIndex, from.measureNumber);
   const durUnits = Number(note.querySelector(':scope > duration')?.textContent ?? 0);
-  const durBeats = durUnits / srcDiv;
-  const newDur = durBeats * tgtDiv;
-  const offsetUnits = from.beatInMeasure * tgtDiv;
-  if (!Number.isInteger(newDur) || !Number.isInteger(offsetUnits) || newDur <= 0) return null;
+  if (note.querySelector(':scope > grace') !== null || durUnits <= 0) {
+    return { ok: false, reason: '装饰音没有独立时值，搬不了（请在 MuseScore 处理）' };
+  }
+  // 源侧一律是整数（XML 里本来就是）：先换算到源 divisions 域
+  const offsetSrc = Math.round(from.beatInMeasure * srcDiv);
+  if (Math.abs(from.beatInMeasure * srcDiv - offsetSrc) > 0.01) {
+    return { ok: false, reason: `这个音的位置对不上网格（第 ${from.beatInMeasure.toFixed(3)} 拍 × ${srcDiv}）` };
+  }
+  // 目标 divisions 提升到 lcm(源, 目标)，之后换算必为整数
+  const tgtDiv = ensureDivisions(doc, targetPartIndex, from.measureNumber, srcDiv);
+  const factor = tgtDiv / srcDiv;
+  const newDur = durUnits * factor;
+  const offsetUnits = offsetSrc * factor;
+  if (!Number.isInteger(newDur) || !Number.isInteger(offsetUnits)) {
+    return { ok: false, reason: `时值换算不出整数（${durUnits}×${factor}）` };
+  }
 
   const clone = note.cloneNode(true) as Element;
   clone.querySelectorAll(':scope > chord, :scope > beam, :scope > notations, :scope > staff').forEach((el) => el.remove());
@@ -256,15 +340,15 @@ export function moveNoteToPart(
   }
   insert(clone);
   detachNote(note);
-  return voice;
+  return { ok: true, voice };
 }
 
 /** 本谱表内把音符换到另一条分支线（改 voice；时间位置由游标决定，不受影响）。 */
 export function switchNoteVoice(
   doc: Document,
-  sel: { partIndex: number; measureNumber: string | number; beatInMeasure: number; midi: number },
+  sel: { partIndex: number; measureNumber: string | number; beatInMeasure: number; midi: number; voice?: string },
 ): string | null {
-  const note = findNoteEl(doc, sel.partIndex, sel.measureNumber, sel.beatInMeasure, sel.midi);
+  const note = findNoteEl(doc, sel.partIndex, sel.measureNumber, sel.beatInMeasure, sel.midi, sel.voice);
   if (!note) return null;
   const { primary, secondary } = voicesOfPart(doc, sel.partIndex);
   const next = noteVoice(note) === primary ? secondary : primary;

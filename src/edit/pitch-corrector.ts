@@ -19,6 +19,8 @@ interface Selection {
   measureNumber: number;
   beatInMeasure: number;
   midi: number;
+  /** voice 号：双 voice 谱上"同拍同音高"必须靠它区分，否则会改到另一条线的音 */
+  voice: string;
 }
 
 interface HitNote extends Selection {
@@ -49,12 +51,16 @@ function walkGraphicalNotes(osmd: OpenSheetMusicDisplay): HitNote[] {
             const box = gn?.boundingBox;
             const x = box?.absolutePosition?.x;
             const y = box?.absolutePosition?.y;
-            if (!src?.Pitch || typeof x !== 'number' || typeof y !== 'number') continue;
+            // 必须排除休止符：OSMD 给带 display-step/display-octave 的休止
+            // 也合成了 Pitch，不排会把休止选成音符（音名荒诞如 B7），
+            // 之后所有编辑都定位失败——用户点音符附近很容易撞上它
+            if (!src?.Pitch || src.isRest?.() || typeof x !== 'number' || typeof y !== 'number') continue;
             out.push({
               partIndex,
               measureNumber,
               beatInMeasure: (src.ParentVoiceEntry?.Timestamp?.RealValue ?? 0) * 4,
               midi: src.halfTone + 12,
+              voice: String(src.ParentVoiceEntry?.ParentVoice?.VoiceId ?? ''),
               x,
               y,
               w: box?.size?.width ?? 1.2,
@@ -95,7 +101,7 @@ export class PitchCorrector {
     }
     if (!best) return false;
     this.selected = { ...best.note };
-    const el = findNoteEl(this.doc, best.note.partIndex, best.note.measureNumber, best.note.beatInMeasure, best.note.midi);
+    const el = findNoteEl(this.doc, best.note.partIndex, best.note.measureNumber, best.note.beatInMeasure, best.note.midi, best.note.voice);
     this.selectedName = (el && elSpelledName(el)) ?? midiToNoteName(best.note.midi);
     this.drawSelection();
     this.onSelectionChange(this.label());
@@ -130,12 +136,13 @@ export class PitchCorrector {
       this.onSelectionChange(`已是${direction === 1 ? '最下' : '最上'}一行谱表`);
       return;
     }
-    const voice = moveNoteToPart(this.doc, this.selected, target);
-    if (voice === null) {
-      this.onSelectionChange('搬不过去（时值在目标谱表换算不出整数），请在 MuseScore 处理');
+    const result = moveNoteToPart(this.doc, this.selected, target);
+    if (!result.ok) {
+      this.onSelectionChange(`搬不过去：${result.reason}`);
       return;
     }
-    this.selected = { ...this.selected, partIndex: target };
+    const { voice } = result;
+    this.selected = { ...this.selected, partIndex: target, voice };
     await this.rerender(serializeScoreXml(this.doc));
     this.drawSelection();
     this.onSelectionChange(`${this.label()}（已搬到第 ${target + 1} 行谱表 · 第 ${voice} 线）`);
@@ -149,6 +156,7 @@ export class PitchCorrector {
       this.onSelectionChange('定位失败：换个音符试试');
       return;
     }
+    this.selected = { ...this.selected, voice: next };
     await this.rerender(serializeScoreXml(this.doc));
     this.drawSelection();
     this.onSelectionChange(`${this.label()}（已换到第 ${next} 线）`);
@@ -156,8 +164,8 @@ export class PitchCorrector {
 
   private async applyEdit(edit: (el: Element) => number | null): Promise<void> {
     if (!this.selected) return;
-    const { partIndex, measureNumber, beatInMeasure, midi } = this.selected;
-    const el = findNoteEl(this.doc, partIndex, measureNumber, beatInMeasure, midi);
+    const { partIndex, measureNumber, beatInMeasure, midi, voice } = this.selected;
+    const el = findNoteEl(this.doc, partIndex, measureNumber, beatInMeasure, midi, voice);
     if (!el) {
       this.onSelectionChange('定位失败：换个音符试试');
       return;
@@ -191,12 +199,13 @@ export class PitchCorrector {
     const anyOsmd = this.osmd as unknown as AnyObj;
     const svg: SVGSVGElement | null = anyOsmd.container?.querySelector?.('svg') ?? null;
     if (!svg) return;
-    const { partIndex, measureNumber, beatInMeasure, midi } = this.selected;
-    // 重渲染后 bbox 会变，按逻辑键重新找图形音符
-    const hit = walkGraphicalNotes(this.osmd).find(
+    const { partIndex, measureNumber, beatInMeasure, midi, voice } = this.selected;
+    // 重渲染后 bbox 会变，按逻辑键重新找图形音符（voice 同样要对上）
+    const all = walkGraphicalNotes(this.osmd).filter(
       (n) => n.partIndex === partIndex && n.measureNumber === measureNumber
         && Math.abs(n.beatInMeasure - beatInMeasure) < 0.01 && n.midi === midi,
     );
+    const hit = all.find((n) => n.voice === voice) ?? all[0];
     if (!hit) return;
     const scale = 10 * (anyOsmd.Zoom || 1);
     const pad = 0.6;
