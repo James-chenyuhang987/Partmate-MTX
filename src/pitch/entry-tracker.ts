@@ -12,15 +12,16 @@
 import type { NoteModel, TempoMark } from '../vendor/sing-attune/score-model';
 import type { PitchFrame } from '../vendor/sing-attune/pitch-frame';
 import { beatToSeconds } from '../vendor/sing-attune/engine';
+import { SCORING } from '../scoring/dictionary';
 
 /** 与前音间隔达到该拍数即视为"休止后进入" */
-export const GAP_BEATS = 0.25;
-export const ENTRY_TOLERANCE_MS = 150;
+export const GAP_BEATS: number = SCORING.entry.gapBeats;
+export const ENTRY_TOLERANCE_MS: number = SCORING.entry.toleranceMs;
 /** 起音搜索窗（相对应进入时刻） */
-const WINDOW_BEFORE_MS = 300;
-const WINDOW_AFTER_MS = 600;
-const PITCH_TOLERANCE_SEMITONES = 1;
-const MIN_CONF = 0.6;
+const WINDOW_BEFORE_MS = SCORING.entry.windowBeforeMs;
+const WINDOW_AFTER_MS = SCORING.entry.windowAfterMs;
+const PITCH_TOLERANCE_SEMITONES = SCORING.entry.pitchToleranceSemitones;
+const MIN_CONF = SCORING.entry.minConf;
 
 export type EntryVerdict = 'ok' | 'early' | 'late' | 'missed';
 

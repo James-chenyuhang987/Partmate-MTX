@@ -4,13 +4,14 @@ import { elapsedToBeat } from './timing';
 import type { NoteModel, TempoMark } from './score-model';
 import { centsOffPitch, classifyByCents, isWithinTolerance, MIN_CONFIDENCE_FOR_SUMMARY } from './accuracy';
 import { midiToNoteName } from './note-name';
+import { SCORING } from '../../scoring/dictionary';
 
-export const PHRASE_GAP_THRESHOLD_BEATS = 0.75;
-export const SUMMARY_CONFIDENCE_REFERENCE = 0.8;
+export const PHRASE_GAP_THRESHOLD_BEATS: number = SCORING.phrase.gapBeats;
+export const SUMMARY_CONFIDENCE_REFERENCE: number = SCORING.phrase.confidenceReference;
 export const MIN_NOTE_SAMPLES_FOR_STRONG_BADGE = 5;
 export const MIN_NOTE_SAMPLES_FOR_BIAS = 8;
-export const BIAS_MEAN_CENTS_THRESHOLD = 15;
-export const BIAS_CONSISTENCY_THRESHOLD = 0.7;
+export const BIAS_MEAN_CENTS_THRESHOLD: number = SCORING.phrase.biasMeanCents;
+export const BIAS_CONSISTENCY_THRESHOLD: number = SCORING.phrase.biasConsistency;
 
 export type NoteBadge = 'green' | 'amber' | 'red';
 export type DirectionalBias = 'flat' | 'sharp' | 'neutral';

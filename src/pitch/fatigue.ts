@@ -11,17 +11,18 @@
 import type { NoteModel } from '../vendor/sing-attune/score-model';
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
 import { segmentPhrases } from '../vendor/sing-attune/phrase-summary';
+import { SCORING } from '../scoring/dictionary';
 
 /** 后半段相对前半段的下沉量阈值（提案：40 音分） */
-export const DROP_CENTS = 40;
+export const DROP_CENTS: number = SCORING.fatigue.dropCents;
 /** 后半段自身必须确实偏低，而不只是「从更高处回落」 */
-const SECOND_HALF_FLAT_CENTS = -20;
+const SECOND_HALF_FLAT_CENTS = SCORING.fatigue.secondHalfFlatCents;
 /** 高音区判定：乐句最高音落在本声部音域的上 40% */
-const HIGH_REGISTER_RATIO = 0.6;
+const HIGH_REGISTER_RATIO = SCORING.fatigue.highRegisterRatio;
 /** 音域太窄（<3 半音）无从区分高低音区，跳过检测 */
-const MIN_PART_RANGE = 3;
-const CONF_MIN = 0.55;
-const MIN_FRAMES_PER_HALF = 4;
+const MIN_PART_RANGE = SCORING.fatigue.minPartRangeSemitones;
+const CONF_MIN = SCORING.fatigue.minConf;
+const MIN_FRAMES_PER_HALF = SCORING.fatigue.minFramesPerHalf;
 
 export interface FatigueSpan {
   phraseId: number;

@@ -1,14 +1,16 @@
 // Vendored from sing-attune (https://github.com/leonarduk/sing-attune), Apache-2.0.
 // Modifications: import paths flattened; see NOTICE.
 import type { NoteModel } from './score-model';
+import { SCORING } from '../../scoring/dictionary';
 
 export type DotColor = 'green' | 'amber' | 'red' | 'grey';
 export type CentsBand = 'green' | 'amber' | 'red';
 
-export const GREEN_CENTS_THRESHOLD = 50;
-export const AMBER_CENTS_THRESHOLD = 100;
-export const MIN_CONFIDENCE_FOR_DOT = 0.6;
-export const MIN_CONFIDENCE_FOR_SUMMARY = 0.55;
+// 口径统一取自评分字典（本项目新增）；导出名保持上游兼容
+export const GREEN_CENTS_THRESHOLD: number = SCORING.pitch.greenCents;
+export const AMBER_CENTS_THRESHOLD: number = SCORING.pitch.amberCents;
+export const MIN_CONFIDENCE_FOR_DOT: number = SCORING.pitch.dotMinConf;
+export const MIN_CONFIDENCE_FOR_SUMMARY: number = SCORING.pitch.summaryMinConf;
 
 /**
  * 该拍所有在响的参考音（临时分支 divisi 会让同一拍有 2 个合法参考音）。

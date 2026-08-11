@@ -646,6 +646,21 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   font-size: 0.85rem;
   color: var(--brass-deep);
 }
+/* 低置信提示（信息型，不是错误）：系统需要更多信息 ≠ 你唱得差 */
+#confidence-note {
+  margin: 0 0 0.75rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--accent-lite);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  line-height: 1.8;
+}
+#confidence-note b { font-family: var(--font-display); letter-spacing: 0.04em; }
+#confidence-note ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+#confidence-note li { margin: 0.35rem 0; }
+#confidence-note .cn-guide { color: var(--muted-fg); }
+
 /* 卷帘也是纸（review-view.ts 里的配色是浅底方案） */
 #review-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fbfaf6; }
 #review-canvas { height: 260px; display: block; }

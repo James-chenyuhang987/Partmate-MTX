@@ -455,38 +455,59 @@ function buildDiagnosisPrompt(d) {
 }
 
 
-async function handleExplain(body) {
-  if (!LLM_API_KEY) return { status: 503, payload: { error: 'LLM 未配置' } };
+async function callCoach(messages) {
   const resp = await fetch(`${LLM_BASE_URL}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${LLM_API_KEY}` },
-    body: JSON.stringify({
-      model: LLM_MODEL,
-      messages: [
-        { role: 'system', content: LLM_SYSTEM },
-        { role: 'user', content: buildDiagnosisPrompt(body) },
-      ],
-    }),
+    body: JSON.stringify({ model: LLM_MODEL, messages }),
     signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
   });
-  if (!resp.ok) return { status: 502, payload: { error: `上游 ${resp.status}` } };
+  if (!resp.ok) return { error: `上游 ${resp.status}` };
   const data = await resp.json();
   const raw = data?.choices?.[0]?.message?.content?.trim();
-  if (!raw) return { status: 502, payload: { error: '上游无内容' } };
+  return raw ? { raw } : { error: '上游无内容' };
+}
 
-  // 防幻觉硬闸门：引用了诊断数据里不存在的小节号 → 整条输出作废
-  const verdict = validateModelOutput(parseModelJson(raw), allowedMeasures(body));
-  if (!verdict.ok) {
-    if (verdict.reason === 'hallucinated-measures') {
-      console.warn(`[explain] 拦截幻觉小节号 ${verdict.bogus.join(',')}`);
-      return { status: 422, payload: { error: '模型引用了不存在的小节', bogus: verdict.bogus } };
+async function handleExplain(body) {
+  if (!LLM_API_KEY) return { status: 503, payload: { error: 'LLM 未配置' } };
+  const messages = [
+    { role: 'system', content: LLM_SYSTEM },
+    { role: 'user', content: buildDiagnosisPrompt(body) },
+  ];
+  const allowed = allowedMeasures(body);
+
+  // Hard Supervisor（战略文档 §6）：结构 + 小节白名单 + Claims 级一致性
+  // （进入方向/带跑证据/越界因果）全部代码判。违规 → 带违规清单重写，
+  // 上限 1 次；仍违规才放弃（前端静默隐藏点评，主训练流程不受影响）。
+  let lastError = '上游格式不符';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { raw, error } = await callCoach(messages);
+    if (error) return { status: 502, payload: { error } };
+
+    const verdict = validateModelOutput(parseModelJson(raw), allowed, body);
+    if (verdict.ok) {
+      if (attempt > 0) console.log('[explain] 重写后通过审核');
+      return {
+        status: 200,
+        payload: { text: verdict.note, pattern: verdict.pattern, cites: verdict.cites },
+      };
     }
-    return { status: 502, payload: { error: '上游格式不符' } };
+    if (verdict.reason === 'format') return { status: 502, payload: { error: '上游格式不符' } };
+
+    const violations = verdict.violations ?? [];
+    console.warn(`[explain] 审核拦截（${verdict.reason}）：${violations.join('；')}`);
+    lastError = `审核未通过：${violations.join('；')}`;
+    messages.push(
+      { role: 'assistant', content: raw },
+      {
+        role: 'user',
+        content: '你的输出未通过事实审核，存在以下问题：\n'
+          + violations.map((v, i) => `${i + 1}. ${v}`).join('\n')
+          + '\n请修正后重新输出（只输出 JSON，保持原格式；删除或改写违规内容，不要新增诊断数据里没有的断言）。',
+      },
+    );
   }
-  return {
-    status: 200,
-    payload: { text: verdict.note, pattern: verdict.pattern, cites: verdict.cites },
-  };
+  return { status: 422, payload: { error: lastError } };
 }
 
 // ── 任务调度：双并发 + FIFO 排队 ─────────────────────────────────────────────

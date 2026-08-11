@@ -10,6 +10,7 @@
 import { ScoreRenderer } from './score/renderer';
 import { dimOtherParts } from './score/dim-parts';
 import { applyPartHints, type PartHints } from './score/parser';
+import { SCORING, SCORING_VERSION } from './scoring/dictionary';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -35,6 +36,7 @@ import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calib
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { detectFatigue } from './pitch/fatigue';
+import { assessTakeEvidence, type EvidenceAssessment } from './pitch/evidence';
 import { buildObservation } from './pitch/observation';
 import {
   buildPrescriptions, RETEST_PASS_PCT, retestPassed, type GuideLevel, type Prescription,
@@ -162,10 +164,34 @@ function playbackSec(): number {
   return model ? beatToSeconds(liveBeat(), model.tempo_marks, 1) : 0;
 }
 
+/** 低置信提示框：现象 + 绑定练法（候选来自规则库，不是 LLM 生成）。 */
+function renderConfidenceNote(evidence: EvidenceAssessment): void {
+  const box = $('confidence-note');
+  box.hidden = evidence.level !== 'low';
+  box.textContent = '';
+  if (evidence.level !== 'low') return;
+  const head = document.createElement('b');
+  head.textContent = '◇ 本次检测置信度较低——以下候选解释供参考（不必当成定论）';
+  const list = document.createElement('ul');
+  for (const c of evidence.candidates) {
+    const li = document.createElement('li');
+    li.textContent = c.text;
+    const guide = document.createElement('div');
+    guide.className = 'cn-guide';
+    guide.textContent = `→ ${c.guidance}`;
+    li.append(guide);
+    list.append(li);
+  }
+  box.append(head, list);
+}
+
 /** 渲染一次跟唱的完整复盘：统计行 + 卷帘 + 处方卡（可用合成帧调试）。 */
 function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record = false): void {
   if (frames.length < 10) return;
   const stats = sessionStats({ frames });
+  // 证据强度评估：信号弱时不装作确定（低置信框 + 跳过 LLM 点评）
+  const evidence = assessTakeEvidence(frames, sungNotes());
+  renderConfidenceNote(evidence);
   // 偏向声部诊断（核心差异化：被谁带跑）
   const biasSpans = model ? analyzeBias(frames, sungNotes(), model.notes, selectedPart) : [];
   const biasText = biasSpans
@@ -201,6 +227,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
       deltaText = ` · 较上次 ${deltaPct >= 0 ? '↑' : '↓'}${Math.abs(deltaPct).toFixed(0)}%`;
     }
     appendHistory({
+      scoringVersion: SCORING_VERSION,
       timestamp: new Date().toISOString(),
       piece: model.title,
       part: selectedPart,
@@ -270,7 +297,12 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     : 2);
 
   // 助理指挥点评：判定与路由已在上面全部完成，LLM 只拿【判定结论】+【逐句观察】
-  // 写解释与鼓励，外加提示规则没覆盖到的形态模式（提示不写回分数、不改处方）
+  // 写解释与鼓励，外加提示规则没覆盖到的形态模式（提示不写回分数、不改处方）。
+  // 证据弱时不叫它——LLM 会一本正经地解释噪声，低置信框已给出候选与练法
+  if (evidence.level === 'low') {
+    $('coach-note').hidden = true;
+    return;
+  }
   void requestCoachNote({
     pieceTitle: model?.title ?? '',
     part: selectedPart,
@@ -801,9 +833,6 @@ $('pe-up').addEventListener('click', () => { void corrector?.shift(1); });
 $('pe-down').addEventListener('click', () => { void corrector?.shift(-1); });
 $('pe-oct-up').addEventListener('click', () => { void corrector?.shift(12); });
 $('pe-oct-down').addEventListener('click', () => { void corrector?.shift(-12); });
-$('pe-part-up').addEventListener('click', () => { void corrector?.moveToPart(-1); });
-$('pe-part-down').addEventListener('click', () => { void corrector?.moveToPart(1); });
-$('pe-voice').addEventListener('click', () => { void corrector?.switchVoice(); });
 $('pe-done').addEventListener('click', () => { void exitPitchEdit(true); });
 $('pe-cancel').addEventListener('click', () => { void exitPitchEdit(false); });
 window.addEventListener('keydown', (e) => {
@@ -1605,8 +1634,9 @@ function renderFeedbackPane(): void {
   title.className = 'mc-title';
   title.textContent = `${GUIDE_CN[s.guideLevel]}档 · 命中 ${s.within50Pct.toFixed(0)}%`;
   const desc = document.createElement('p');
-  desc.textContent = '判定口径：每帧音高与参考音相差 ≤50 音分算命中（连续 300ms 稳定才计入乐句），'
-    + '进入判定窗口 ±150ms。判分与处方全由本地规则给出，AI 只负责解释与鼓励。';
+  desc.textContent = `判定口径 ${SCORING_VERSION}：每帧音高与参考音相差 ≤${SCORING.pitch.greenCents} 音分算命中，`
+    + `进入判定窗口 ±${SCORING.entry.toleranceMs}ms，无引导通过线 ${SCORING.retest.passPct}%。`
+    + '全部定义统一取自评分字典——实时提示、复盘、处方、复测同一口径。判分与处方由本地规则给出，AI 只负责解释与鼓励。';
   body.append(title, desc);
   if (s.worstMeasure !== null) {
     const chip = document.createElement('span');

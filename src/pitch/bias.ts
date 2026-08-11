@@ -13,12 +13,13 @@
 import type { NoteModel } from '../vendor/sing-attune/score-model';
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
 import { expectedNoteAtBeat } from '../vendor/sing-attune/accuracy';
+import { SCORING } from '../scoring/dictionary';
 
-export const OWN_ERROR_CENTS = 50;
-export const BIAS_CENTS = 30;
-export const MIN_CONSECUTIVE_NOTES = 2;
-const CONF_MIN = 0.55;
-const MIN_FRAMES_PER_NOTE = 3;
+export const OWN_ERROR_CENTS: number = SCORING.bias.ownErrorCents;
+export const BIAS_CENTS: number = SCORING.bias.nearOtherCents;
+export const MIN_CONSECUTIVE_NOTES: number = SCORING.bias.minConsecutiveNotes;
+const CONF_MIN = SCORING.bias.minConf;
+const MIN_FRAMES_PER_NOTE = SCORING.bias.minFramesPerNote;
 
 export interface BiasSpan {
   /** 被哪个声部带跑 */

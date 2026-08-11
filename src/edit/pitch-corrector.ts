@@ -7,8 +7,8 @@
  */
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import {
-  diatonicShift, elSpelledName, findNoteEl, keyFifthsAt, moveNoteToPart, parseScoreXml,
-  serializeScoreXml, shiftPitch, switchNoteVoice,
+  diatonicShift, elSpelledName, findNoteEl, keyFifthsAt, parseScoreXml,
+  serializeScoreXml, shiftPitch,
 } from './xml-pitch';
 import { midiToNoteName } from '../vendor/sing-attune/note-name';
 
@@ -124,43 +124,6 @@ export class PitchCorrector {
     });
   }
 
-  /**
-   * 把选中音符搬到相邻谱表（+1 下一行 / -1 上一行）——治 OMR 把音归错行
-   * （上下两行串）。搬走处留等长休止，保住原谱表的时间轴。
-   */
-  async moveToPart(direction: 1 | -1): Promise<void> {
-    if (!this.selected) return;
-    const partCount = ((this.osmd as unknown as AnyObj).Sheet?.Instruments ?? []).length;
-    const target = this.selected.partIndex + direction;
-    if (target < 0 || target >= partCount) {
-      this.onSelectionChange(`已是${direction === 1 ? '最下' : '最上'}一行谱表`);
-      return;
-    }
-    const result = moveNoteToPart(this.doc, this.selected, target);
-    if (!result.ok) {
-      this.onSelectionChange(`搬不过去：${result.reason}`);
-      return;
-    }
-    const { voice } = result;
-    this.selected = { ...this.selected, partIndex: target, voice };
-    await this.rerender(serializeScoreXml(this.doc));
-    this.drawSelection();
-    this.onSelectionChange(`${this.label()}（已搬到第 ${target + 1} 行谱表 · 第 ${voice} 线）`);
-  }
-
-  /** 本谱表内换到另一条分支线（divisi 的上/下线互换）。 */
-  async switchVoice(): Promise<void> {
-    if (!this.selected) return;
-    const next = switchNoteVoice(this.doc, this.selected);
-    if (next === null) {
-      this.onSelectionChange('定位失败：换个音符试试');
-      return;
-    }
-    this.selected = { ...this.selected, voice: next };
-    await this.rerender(serializeScoreXml(this.doc));
-    this.drawSelection();
-    this.onSelectionChange(`${this.label()}（已换到第 ${next} 线）`);
-  }
 
   private async applyEdit(edit: (el: Element) => number | null): Promise<void> {
     if (!this.selected) return;

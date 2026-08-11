@@ -7,6 +7,7 @@
 import type { EntryResult } from '../pitch/entry-tracker';
 import type { BiasSpan } from '../pitch/bias';
 import type { FatigueSpan } from '../pitch/fatigue';
+import { SCORING } from '../scoring/dictionary';
 
 export type GuideLevel = 'full' | 'weak' | 'none';
 
@@ -33,11 +34,11 @@ export interface Prescription {
   offlineHint?: string;
 }
 
-export const MAX_PRESCRIPTIONS = 3;
+export const MAX_PRESCRIPTIONS: number = SCORING.prescription.max;
 /** 无引导复测通过线（音准命中 ≤50 音分的比例） */
-export const RETEST_PASS_PCT = 70;
+export const RETEST_PASS_PCT: number = SCORING.retest.passPct;
 /** 音准处方触发线：整体命中低于该值才开"降速巩固" */
-const PITCH_RX_BELOW_PCT = 85;
+const PITCH_RX_BELOW_PCT = SCORING.prescription.pitchRxBelowPct;
 
 const VERDICT_CN = { early: '抢拍', late: '滞后', missed: '漏进', ok: '' } as const;
 

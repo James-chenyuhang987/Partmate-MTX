@@ -3,8 +3,9 @@
  * （≤50 音分）。供指挥端 ScoreMatrix 上报（数据模型借鉴 base44 版）。
  */
 import type { SessionFrame } from '../vendor/sing-attune/session-recording';
+import { SCORING } from '../scoring/dictionary';
 
-const CONF_MIN = 0.55;
+const CONF_MIN = SCORING.measureScore.minConf;
 /** 帧数太少的小节不出分（没唱到/刚起头） */
 const MIN_FRAMES = 5;
 

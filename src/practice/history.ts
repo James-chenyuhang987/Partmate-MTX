@@ -13,6 +13,8 @@ export interface TakeRecord {
   worstMeasure: number | null;
   /** 逐小节得分 0–100；老记录可能没有这个字段 */
   measures?: Record<string, number>;
+  /** 判定口径版本（评分字典）；口径变更后跨次对比要能识别。老记录可能没有 */
+  scoringVersion?: string;
 }
 
 export interface RecurringWeakness {
