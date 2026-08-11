@@ -117,17 +117,38 @@ describe('splitDoubledParts', () => {
 });
 
 describe('splitDoubledParts · 双 voice 记谱', () => {
-  it('按 voice 拆且不做齐唱复制：下声部休止段就该没有音', () => {
+  it('分支线只在几处出现：其余段落按齐唱补主线（Alto2 惯例）', () => {
     const notes: NoteModel[] = [];
     for (let b = 0; b < 24; b++) notes.push({ ...note('Voice', b, 60), voice: '1' });
-    for (let b = 0; b < 8; b++) notes.push({ ...note('Voice', b, 55), voice: '5' }); // 下线只活跃 1/3
+    for (let b = 0; b < 8; b++) notes.push({ ...note('Voice', b, 55), voice: '2' }); // 分支只占 1/3
     const out = splitDoubledParts(modelOf(['Voice'], notes));
     expect(out.parts).toEqual(['Voice·上', 'Voice·下']);
     const upper = out.notes.filter((n) => n.part === 'Voice·上');
     const lower = out.notes.filter((n) => n.part === 'Voice·下');
     expect(upper).toHaveLength(24);
-    expect(lower).toHaveLength(8); // 不齐唱复制——休止是明确写着的
-    expect(lower.every((n) => n.midi === 55)).toBe(true);
+    expect(lower).toHaveLength(24); // 8 个分支音 + 16 个齐唱补齐
+    expect(lower.filter((n) => n.midi === 55)).toHaveLength(8);
+    expect(lower.filter((n) => n.midi === 60)).toHaveLength(16);
+  });
+
+  it('第二 voice 覆盖大半（独立第二声部，自带休止）不补齐', () => {
+    const notes: NoteModel[] = [];
+    for (let b = 0; b < 20; b++) notes.push({ ...note('Voice', b, 60), voice: '1' });
+    for (let b = 0; b < 18; b++) notes.push({ ...note('Voice', b, 52), voice: '5' }); // 覆盖 90%
+    const out = splitDoubledParts(modelOf(['Voice'], notes));
+    expect(out.notes.filter((n) => n.part === 'Voice·下')).toHaveLength(18);
+  });
+
+  it('只有几个音的分支也拆（每行都可能分声部），单点噪声不拆', () => {
+    const few: NoteModel[] = [];
+    for (let b = 0; b < 30; b++) few.push({ ...note('Voice', b, 65), voice: '1' });
+    for (const b of [4, 5, 12, 13]) few.push({ ...note('Voice', b, 60), voice: '2' }); // 4 音跨 2 小节
+    expect(splitDoubledParts(modelOf(['Voice'], few)).parts).toEqual(['Voice·上', 'Voice·下']);
+
+    const noise: NoteModel[] = [];
+    for (let b = 0; b < 30; b++) noise.push({ ...note('Voice', b, 65), voice: '1' });
+    noise.push({ ...note('Voice', 3, 60), voice: '2' }, { ...note('Voice', 3.5, 60), voice: '2' });
+    expect(splitDoubledParts(modelOf(['Voice'], noise)).parts).toEqual(['Voice']); // 同一小节 2 音 = 噪声
   });
 
   it('上下按平均音高归属，不信 voice 编号（OMR 符干噪声）', () => {
@@ -139,7 +160,7 @@ describe('splitDoubledParts · 双 voice 记谱', () => {
     expect(out.notes.filter((n) => n.part === 'Voice·上').every((n) => n.midi === 67)).toBe(true);
   });
 
-  it('偶发分支（第二 voice 不足 15%）不拆——判定端就近匹配兜底', () => {
+  it('不足 4 个音的第二 voice 不拆——判定端就近匹配兜底', () => {
     const notes: NoteModel[] = [];
     for (let b = 0; b < 30; b++) notes.push({ ...note('Voice', b, 65), voice: '1' });
     notes.push({ ...note('Voice', 10, 60), voice: '2' }, { ...note('Voice', 11, 60), voice: '2' });

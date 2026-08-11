@@ -772,7 +772,7 @@ async function enterPitchEdit(): Promise<void> {
     (label) => { $('pitch-sel-label').textContent = label; },
   );
   $('pitch-toolbar').hidden = false;
-  $('pitch-sel-label').textContent = '点谱面上的音符选中（↑↓ 键=半音，Shift+↑↓=八度）';
+  $('pitch-sel-label').textContent = '点谱面上的音符选中（↑↓=音级，Alt+↑↓=半音，Shift+↑↓=八度；归错行的音用「移上/下行」搬）';
 }
 
 async function exitPitchEdit(save: boolean): Promise<void> {
@@ -801,6 +801,9 @@ $('pe-up').addEventListener('click', () => { void corrector?.shift(1); });
 $('pe-down').addEventListener('click', () => { void corrector?.shift(-1); });
 $('pe-oct-up').addEventListener('click', () => { void corrector?.shift(12); });
 $('pe-oct-down').addEventListener('click', () => { void corrector?.shift(-12); });
+$('pe-part-up').addEventListener('click', () => { void corrector?.moveToPart(-1); });
+$('pe-part-down').addEventListener('click', () => { void corrector?.moveToPart(1); });
+$('pe-voice').addEventListener('click', () => { void corrector?.switchVoice(); });
 $('pe-done').addEventListener('click', () => { void exitPitchEdit(true); });
 $('pe-cancel').addEventListener('click', () => { void exitPitchEdit(false); });
 window.addEventListener('keydown', (e) => {

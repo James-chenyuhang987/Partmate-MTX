@@ -246,12 +246,15 @@ export function splitDoubledParts(model: ScoreModel): ScoreModel {
       else byVoice.set(v, [n]);
     }
     const voiceIds = [...byVoice.keys()];
-    const substantial = (v: string): boolean =>
-      (byVoice.get(v) as NoteModel[]).length >= 8
-      && groups.length > 0
-      && groupByBeat(byVoice.get(v) as NoteModel[]).length / groups.length >= 0.15;
-    // 双 voice 各自都有实质内容时，即使双音拍占比低也拆（下声部
-    // 只活跃两三成的谱很常见）；和弦式双音仍走占比阈值
+    /**
+     * 显式记谱的第二 voice 就是分支（不是推断出来的），门槛只需排掉
+     * 单点噪声：≥4 个音且跨 ≥2 小节。合唱谱里"某几处分两条线"极常见，
+     * 每一行都可能要分——按 8 个音的旧门槛会漏掉大半。
+     */
+    const substantial = (v: string): boolean => {
+      const list = byVoice.get(v) as NoteModel[];
+      return list.length >= 4 && new Set(list.map((n) => n.measure)).size >= 2;
+    };
     const voiceSplittable = voiceIds.length === 2 && voiceIds.every(substantial);
     const splittable = !isAccompaniment(partNotes)
       && partNotes.length > 8
@@ -280,8 +283,22 @@ export function splitDoubledParts(model: ScoreModel): ScoreModel {
       const [hiVoice, loVoice] = avg(voiceIds[0]) >= avg(voiceIds[1])
         ? voiceIds
         : [voiceIds[1], voiceIds[0]];
-      for (const n of byVoice.get(hiVoice) as NoteModel[]) notes.push({ ...n, part: upper });
-      for (const n of byVoice.get(loVoice) as NoteModel[]) notes.push({ ...n, part: lower });
+      const hiNotes = byVoice.get(hiVoice) as NoteModel[];
+      const loNotes = byVoice.get(loVoice) as NoteModel[];
+      for (const n of hiNotes) notes.push({ ...n, part: upper });
+      for (const n of loNotes) notes.push({ ...n, part: lower });
+
+      // 分支线只在若干处出现时，其余段落唱主线（合唱惯例：Alto2 只在
+      // 分开处唱下音，其他地方跟 Alto1 齐唱）——不补齐会让整条下线
+      // 只剩几个音、其余段落无参考音可判。
+      // ponytail: 覆盖率 <60% 判为"分支线"；≥60% 视为独立第二声部
+      // （自带休止，不能补），阈值遇到反例再调
+      const loBeats = new Set(loNotes.map((n) => Math.round(n.beat_start * 1024)));
+      if (loBeats.size / groups.length < 0.6) {
+        for (const n of hiNotes) {
+          if (!loBeats.has(Math.round(n.beat_start * 1024))) notes.push({ ...n, part: lower });
+        }
+      }
       continue;
     }
 
