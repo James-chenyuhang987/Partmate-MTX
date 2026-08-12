@@ -17,6 +17,9 @@ import {
   type RxAttempt,
 } from './practice/rx-attempts';
 import { describeNextStep, masteryFor, rangeScore } from './practice/progression';
+import { endTour, startTour } from './ui/tour';
+import { countWrong, withInterference } from './practice/interference';
+import { MouthCoach, type MouthState } from './ui/mouth-coach';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -103,6 +106,8 @@ let pendingLoopStartBeat: number | null = null; // shift+点击设起点后待�
 let measureStarts = new Map<number, number>(); // 小节号 → 起始 beat（任意拍号通用）
 let guideLevel: GuideLevel = 'full';
 let activeRaisePart: string | null = null; // 对抗练习中调高的干扰声部
+/** 本遍干扰声部实际唱的音（含故意的错音）；非对抗练习为 null */
+let takeInterference: NoteModel[] | null = null;
 let takeEntries: EntryResult[] = []; // 本次跟唱的进入判定（供处方路由）
 /** 正在练的处方（练前分在这里；练完结算疗效） */
 let activeRx: {
@@ -237,7 +242,10 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     rhythm = evaluateRhythm(rhythmModel, matched);
   }
   // 偏向声部诊断（核心差异化：被谁带跑）
-  const biasSpans = model ? analyzeBias(frames, sungNotes(), model.notes, selectedPart) : [];
+  // 对抗练习时用实际播出去的音（含故意的错音）判"被带跑"——拿谱面原音比会冤枉人
+  const biasSpans = model
+    ? analyzeBias(frames, sungNotes(), takeInterference ?? model.notes, selectedPart)
+    : [];
   const biasText = biasSpans
     .map((s) => `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑（${s.noteCount} 个音）`)
     .join('；');
@@ -813,6 +821,72 @@ function buildMixer(): void {
   applyMixerDefaults();
 }
 
+/**
+ * 这一遍实际播出去的音符。对抗练习时干扰声部会故意唱错几个音——
+ * 每次开播重新生成（换个位置错，免得背下来），并留给复盘的被带跑检测用：
+ * 你贴上去的是实际听到的错音，检测必须拿同一份比，否则会判成"你自己跑调"。
+ */
+function playbackNotes(): NoteModel[] {
+  if (!model) return [];
+  if (!activeRaisePart || activeRaisePart === selectedPart) {
+    takeInterference = null;
+    return model.notes;
+  }
+  takeInterference = withInterference(model.notes, activeRaisePart, 4);
+  const wrong = countWrong(takeInterference);
+  $('loop-status').textContent += wrong > 0 ? ` · 干扰声部会唱错 ${wrong} 处，顶住别跟` : '';
+  return takeInterference;
+}
+
+// ── 口型镜像（画面）：显式开启，画面不离开本机，结论不计入评分 ──────────────
+let mouthCoach: MouthCoach | null = null;
+
+function updateMouthUI(s: MouthState): void {
+  $('mouth-fill').style.width = `${Math.round(s.openness * 100)}%`;
+  $('mouth-target').style.left = `${Math.round(s.target * 100)}%`;
+  const hint = $('mouth-hint');
+  hint.textContent = s.text;
+  hint.dataset.level = s.level;
+}
+
+$('mouth-toggle').addEventListener('click', () => {
+  void (async () => {
+    const btn = $<HTMLButtonElement>('mouth-toggle');
+    if (mouthCoach?.running) {
+      mouthCoach.stop();
+      mouthCoach = null;
+      $('mouth-body').hidden = true;
+      btn.textContent = '开启摄像头';
+      delete btn.dataset.on;
+      return;
+    }
+    mouthCoach = new MouthCoach(
+      $<HTMLVideoElement>('mouth-video'),
+      // 当前该唱的音：没在播就没有目标（休止/停止时不瞎提示）
+      () => (isPlaying() && model
+        ? nearestExpectedNote(liveBeat(), sungNotes(), 0, false)?.midi ?? null
+        : null),
+      () => {
+        const midis = sungNotes().map((n) => n.midi);
+        return midis.length > 0
+          ? { lo: Math.min(...midis), hi: Math.max(...midis) }
+          : { lo: 60, hi: 72 };
+      },
+      updateMouthUI,
+    );
+    try {
+      await mouthCoach.start();
+      $('mouth-body').hidden = false;
+      btn.textContent = '关闭摄像头';
+      btn.dataset.on = '1';
+    } catch {
+      mouthCoach = null;
+      $('mouth-hint').textContent = '拿不到摄像头（没授权或设备被占用），口型镜像已停用';
+      $('mouth-body').hidden = false;
+    }
+  })();
+});
+
 /** 把滑杆当前值写入 engine（schedule 会重建增益结点，之后必须重放一遍）。 */
 function applyMixerFromSliders(): void {
   document.querySelectorAll<HTMLInputElement>('#mixer input').forEach((slider) => {
@@ -886,7 +960,7 @@ async function play(): Promise<void> {
   const t0 = ctx.currentTime + 0.1;
   for (let i = 0; i < 4; i++) clickTone(ctx, t0 + i * spbS, i === 0);
 
-  engine.schedule(model.notes, model.tempo_marks, selectedPart, currentTempoMultiplier());
+  engine.schedule(playbackNotes(), model.tempo_marks, selectedPart, currentTempoMultiplier());
   applyMixerFromSliders(); // schedule() 重建了各声部 GainNode，滑杆值要重放
   engine.play(engine.startBeat, 0.1 + 4 * spbS);
   $('status').textContent = '预备拍…';
@@ -1789,7 +1863,15 @@ function showView(view: ViewName): void {
   if (view === 'practice') applyPendingScoreRender(); // 隐藏时排版的谱面宽度是错的
   const hash = view === 'home' ? '' : `#${view}`;
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
+  currentTour = view === 'practice' ? 'member' : view === 'conductor' ? 'conductor' : 'home';
+  endTour(false); // 换页先收掉上一页的引导，别指着已经藏起来的元素
+  // 首次进这一页自动放一遍（看过就不再打扰）；等面板显示出来再量位置
+  window.setTimeout(() => startTour(currentTour), 600);
 }
+
+/** 当前页面对应哪套新手引导（右下角按钮重放它） */
+let currentTour = 'home';
+$('tour-btn').addEventListener('click', () => startTour(currentTour, true));
 
 $('home-student').addEventListener('click', () => showView('practice'));
 $('home-conductor').addEventListener('click', () => showView('conductor'));
@@ -1799,6 +1881,9 @@ $('piece-select').addEventListener('change', refreshConductorHeatmap);
 $('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
 if (location.hash === '#conductor' || location.hash === '#practice') {
   showView(location.hash.slice(1) as ViewName);
+} else {
+  // 首屏落在首页：showView 没被调用过，首次访问的引导要在这里起
+  window.setTimeout(() => startTour('home'), 800);
 }
 
 // ══ 五步向导（跟练 → 练习反馈 → 专项练习 → 无引导复测 → 练习报告）══════════════

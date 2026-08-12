@@ -1,35 +1,37 @@
 /* ══════════════════════════════════════════════════════════════════
-   声伴 PartMate — 视觉系统（深色，照 base44 版新 UI）
-   深靛蓝底 + 玻璃卡片 + 金色主操作 + 靛青次强调，结构为
+   声伴 PartMate — 视觉系统（深色，slate + amber + sky）
+   石板灰底 + 实色卡片 + 琥珀主操作 + 天蓝次强调，结构为
    落地页 + 五步向导（粘性流程条 / 固定行动栏）+ 指挥端侧边栏。
+   风格取自 part-mate-flow：去掉毛玻璃与衬线标题，边框更细、圆角更大、
+   信息密度更高——像一件工具，而不是一张海报。
    例外：谱面与钢琴卷帘保持白纸（OSMD 画的是黑色符头，必须落在纸上），
-   实时音高图本来就是深色仪表——像摊在暗色琴桌上的一页谱子。
+   实时音高图本来就是深色仪表。
    ══════════════════════════════════════════════════════════════════ */
 :root {
-  --ground: #091420;         /* 夜色底 */
-  --card: #14283a;           /* 玻璃卡片 */
-  --card-2: #101f2d;         /* 卡片里再叠一层 */
-  --card-3: #1b3245;         /* 轨道 / 占位 / hover */
-  --ink: #eef2f7;            /* 正文 */
-  --muted-fg: #8b9cb0;       /* 次要文字 */
-  --brass: #c9a84c;          /* 金：主操作 */
-  --brass-deep: #dcc074;     /* 金（文字用，深色底上要更亮） */
-  --brass-lite: rgba(201, 168, 76, 0.13);
-  --brass-ink: #0a1622;      /* 金底上的字 */
-  --accent: #4a9ebf;         /* 靛青：次强调 */
-  --accent-lite: rgba(74, 158, 191, 0.14);
-  --vermilion: #e05c5c;      /* 错误 / 警示 */
-  --warning: #e07a35;
-  --green: #4caf82;          /* 命中绿 */
-  --border: rgba(238, 242, 247, 0.1);
-  --border-strong: rgba(238, 242, 247, 0.22);
-  --staff-line: rgba(238, 242, 247, 0.5);
-  --radius: 18px;
-  --radius-sm: 12px;
+  --ground: #080b14;         /* 近黑石板底 */
+  --card: #131926;           /* 卡片（实色，不再是玻璃） */
+  --card-2: #0f1420;         /* 卡片里再叠一层 */
+  --card-3: #1e2636;         /* 轨道 / 占位 / hover */
+  --ink: #f1f5f9;            /* 正文 slate-100 */
+  --muted-fg: #94a3b8;       /* 次要文字 slate-400 */
+  --brass: #f59e0b;          /* 琥珀 amber-500：主操作 */
+  --brass-deep: #fbbf24;     /* 琥珀 amber-400：深色底上的文字 */
+  --brass-lite: rgba(245, 158, 11, 0.14);
+  --brass-ink: #1c1509;      /* 琥珀底上的字 */
+  --accent: #38bdf8;         /* 天蓝 sky-400：次强调 */
+  --accent-lite: rgba(56, 189, 248, 0.14);
+  --vermilion: #f87171;      /* 错误 red-400 */
+  --warning: #fb923c;        /* orange-400 */
+  --green: #34d399;          /* 命中 emerald-400 */
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.3);
+  --staff-line: rgba(241, 245, 249, 0.5);
+  --radius: 16px;
+  --radius-sm: 10px;
   --pill: 999px;
-  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 4px rgba(0, 0, 0, 0.25), 0 16px 40px rgba(0, 0, 0, 0.3);
-  --glass: linear-gradient(160deg, rgba(23, 44, 63, 0.72), rgba(14, 28, 42, 0.82));
-  --font-display: "Songti SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.22);
+  --glass: var(--card);      /* 保留变量名：老规则引用它，值改成实色即可 */
+  --font-display: -apple-system, "PingFang SC", system-ui, "Segoe UI", sans-serif;
   --font-body: -apple-system, "PingFang SC", system-ui, "Segoe UI", sans-serif;
   --font-data: ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -40,11 +42,9 @@
 
 body {
   margin: 0;
-  /* 夜色手稿纸：两团极光辉光（铜金/靛蓝）+ 极淡的谱线纹理 */
+  /* 干净的石板底 + 顶部一层极淡的琥珀光，不再铺谱线纹理 */
   background:
-    repeating-linear-gradient(to bottom, rgba(238, 242, 247, 0.016) 0 1px, transparent 1px 28px),
-    radial-gradient(1100px 540px at 18% -200px, rgba(201, 168, 76, 0.12), transparent 68%),
-    radial-gradient(900px 620px at 88% -120px, rgba(74, 158, 191, 0.09), transparent 70%),
+    radial-gradient(1200px 480px at 50% -260px, rgba(245, 158, 11, 0.07), transparent 70%),
     var(--ground);
   background-attachment: fixed;
   color: var(--ink);
@@ -52,13 +52,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 细滚动条（配玻璃面板） */
+/* 细滚动条 */
 * { scrollbar-width: thin; scrollbar-color: rgba(139, 156, 176, 0.35) transparent; }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-thumb { background: rgba(139, 156, 176, 0.3); border-radius: 4px; }
 *::-webkit-scrollbar-track { background: transparent; }
 
-::selection { background: rgba(201, 168, 76, 0.3); color: #f3e3b4; }
+::selection { background: rgba(245, 158, 11, 0.3); color: #fef3c7; }
 :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 
 h1, h2, h3 { font-family: var(--font-display); }
@@ -68,7 +68,7 @@ button {
   padding: 0.45rem 1.05rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--pill);
-  background: rgba(238, 242, 247, 0.04);
+  background: rgba(148, 163, 184, 0.04);
   color: var(--ink);
   font-size: 0.88rem;
   font-family: var(--font-body);
@@ -76,32 +76,32 @@ button {
   transition: background 0.18s, border-color 0.18s, transform 0.18s, box-shadow 0.18s;
 }
 button:hover {
-  background: rgba(238, 242, 247, 0.09);
-  border-color: rgba(238, 242, 247, 0.34);
+  background: rgba(148, 163, 184, 0.09);
+  border-color: rgba(148, 163, 184, 0.34);
   transform: translateY(-1px);
 }
 button:active { transform: translateY(0) scale(0.98); }
 button.primary {
-  background: linear-gradient(165deg, #e2c877, var(--brass) 60%, #b8963d);
+  background: var(--brass);
   border-color: rgba(255, 235, 180, 0.45);
   color: var(--brass-ink);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 18px rgba(201, 168, 76, 0.3);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.3);
 }
 button.primary:hover {
-  background: linear-gradient(165deg, #ecd48a, var(--brass-deep) 70%);
+  background: var(--brass-deep);
   border-color: rgba(255, 235, 180, 0.6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 24px rgba(201, 168, 76, 0.42);
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.42);
 }
 button:disabled { opacity: 0.45; cursor: default; box-shadow: none; transform: none; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted-fg); }
-button.ghost:hover { background: rgba(238, 242, 247, 0.07); color: var(--ink); }
+button.ghost:hover { background: rgba(148, 163, 184, 0.07); color: var(--ink); }
 
 select, input[type="text"], input[type="number"] {
   padding: 0.4rem 0.75rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--pill);
-  background: rgba(9, 20, 32, 0.55);
+  background: var(--card-2);
   color: var(--ink);
   font-size: 0.88rem;
   font-family: var(--font-body);
@@ -109,8 +109,8 @@ select, input[type="text"], input[type="number"] {
 }
 select:focus, input[type="text"]:focus, input[type="number"]:focus {
   outline: none;
-  border-color: rgba(201, 168, 76, 0.55);
-  box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.15);
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
 }
 input[type="file"] { color: var(--muted-fg); font-size: 0.85rem; max-width: 15rem; }
 input[type="range"] { accent-color: var(--brass); }
@@ -128,7 +128,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   height: 38px;
   border-radius: 11px;
   background: var(--brass-lite);
-  border: 1px solid rgba(201, 168, 76, 0.3);
+  border: 1px solid rgba(245, 158, 11, 0.3);
   color: var(--brass);
   font-size: 1.3rem;
 }
@@ -137,10 +137,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   font-family: var(--font-display);
   font-size: 1.18rem;
   letter-spacing: 0.07em;
-  background: linear-gradient(120deg, #e2ca82, var(--brass));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--brass-deep);
 }
 .brand-text i { font-style: normal; font-size: 0.68rem; letter-spacing: 0.18em; color: var(--muted-fg); }
 
@@ -162,7 +159,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
   background: var(--brass-lite);
-  border: 1px solid rgba(201, 168, 76, 0.28);
+  border: 1px solid rgba(245, 158, 11, 0.28);
   font-size: 0.74rem;
   letter-spacing: 0.1em;
   color: var(--brass-deep);
@@ -193,10 +190,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
 .role-cards { animation: fade-up 0.7s ease-out 0.22s both; }
 .hero h1 em {
   font-style: normal;
-  background: linear-gradient(120deg, #ecd79c 5%, #d0a63c);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--brass-deep);
 }
 .hero h1 u { text-decoration: none; color: var(--accent); }
 .hero-lead {
@@ -221,13 +215,12 @@ input[type="checkbox"] { accent-color: var(--brass); }
   border-radius: 22px;
   border: 1px solid var(--border);
   background: var(--glass);
-  backdrop-filter: blur(14px);
   box-shadow: var(--shadow-card);
 }
 .role-card:hover {
-  border-color: rgba(201, 168, 76, 0.4);
+  border-color: rgba(245, 158, 11, 0.4);
   transform: translateY(-3px);
-  box-shadow: 0 0 32px rgba(201, 168, 76, 0.12), var(--shadow-card);
+  box-shadow: 0 0 32px rgba(245, 158, 11, 0.12), var(--shadow-card);
 }
 .rc-icon {
   display: inline-flex;
@@ -255,7 +248,6 @@ input[type="checkbox"] { accent-color: var(--brass); }
   top: 0;
   z-index: 40;
   background: rgba(9, 20, 32, 0.85);
-  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
 }
 .ptop-row {
@@ -297,7 +289,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   background: transparent;
   border-radius: var(--radius-sm);
 }
-.step:hover { background: rgba(238, 242, 247, 0.06); }
+.step:hover { background: rgba(148, 163, 184, 0.06); }
 .step i {
   width: 33px;
   height: 33px;
@@ -315,17 +307,17 @@ input[type="checkbox"] { accent-color: var(--brass); }
 .step.current i {
   background: linear-gradient(165deg, #d9bb63, var(--brass));
   color: var(--brass-ink);
-  box-shadow: 0 0 0 4px rgba(201, 168, 76, 0.16);
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
 }
 .step.current span { color: var(--brass-deep); font-weight: 600; }
-.step.done i { background: rgba(76, 175, 130, 0.2); color: var(--green); }
+.step.done i { background: rgba(52, 211, 153, 0.2); color: var(--green); }
 .step.done span { color: var(--green); }
 .step-line { flex: 1; min-width: 6px; height: 2px; background: var(--border); margin: 0 0.2rem 1.05rem; border-radius: 1px; transition: background 0.3s; }
 /* 已完成步骤后面的连接线走金色（进度感） */
-.step.done + .step-line { background: linear-gradient(90deg, rgba(201, 168, 76, 0.65), rgba(201, 168, 76, 0.25)); }
+.step.done + .step-line { background: linear-gradient(90deg, rgba(245, 158, 11, 0.65), rgba(245, 158, 11, 0.25)); }
 @keyframes step-breathe {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(201, 168, 76, 0.16); }
-  50% { box-shadow: 0 0 0 7px rgba(201, 168, 76, 0.07); }
+  0%, 100% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16); }
+  50% { box-shadow: 0 0 0 7px rgba(245, 158, 11, 0.07); }
 }
 .step.current i { animation: step-breathe 2.4s ease-in-out infinite; }
 
@@ -347,8 +339,8 @@ input[type="checkbox"] { accent-color: var(--brass); }
   max-width: calc(100vw - 24px);
   padding: 0.55rem 0.6rem 0.55rem 1.3rem;
   background: linear-gradient(160deg, rgba(23, 44, 63, 0.85), rgba(11, 23, 35, 0.92));
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(238, 242, 247, 0.14);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: var(--pill);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 40px rgba(0, 0, 0, 0.5);
 }
@@ -359,7 +351,6 @@ input[type="checkbox"] { accent-color: var(--brass); }
 /* ── 玻璃卡片 + 签名五线谱标题 ── */
 .card {
   background: var(--glass);
-  backdrop-filter: blur(14px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 1.15rem 1.3rem;
@@ -426,7 +417,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   margin: 0;
   padding: 0.85rem 1rem;
   background: var(--brass-lite);
-  border: 1px solid rgba(201, 168, 76, 0.24);
+  border: 1px solid rgba(245, 158, 11, 0.24);
   border-radius: var(--radius);
   font-size: 0.83rem;
   line-height: 1.85;
@@ -440,7 +431,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   font-size: 0.87rem;
   line-height: 1.8;
   color: var(--muted-fg);
-  background: rgba(238, 242, 247, 0.03);
+  background: rgba(148, 163, 184, 0.03);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
 }
@@ -487,22 +478,22 @@ input[type="checkbox"] { accent-color: var(--brass); }
 button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .scan-label {
   padding: 0.45rem 1.05rem;
-  border: 1px dashed rgba(238, 242, 247, 0.32);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
   border-radius: var(--pill);
   cursor: pointer;
   font-size: 0.88rem;
   transition: background 0.18s, border-color 0.18s, transform 0.18s;
 }
 .scan-label:hover {
-  background: rgba(238, 242, 247, 0.07);
-  border-color: rgba(238, 242, 247, 0.5);
+  background: rgba(148, 163, 184, 0.07);
+  border-color: rgba(148, 163, 184, 0.5);
   transform: translateY(-1px);
 }
 #omr-banner {
   margin: 0.85rem 0 0;
   padding: 0.65rem 0.85rem;
-  background: rgba(224, 122, 53, 0.12);
-  border: 1px solid rgba(224, 122, 53, 0.35);
+  background: rgba(251, 146, 60, 0.12);
+  border: 1px solid rgba(251, 146, 60, 0.35);
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
   line-height: 1.7;
@@ -522,9 +513,9 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   display: inline-block;
   transition: background 0.12s, box-shadow 0.12s;
 }
-#live-dot[data-color="green"] { background: var(--green); box-shadow: 0 0 10px rgba(76, 175, 130, 0.6); }
-#live-dot[data-color="amber"] { background: var(--brass); box-shadow: 0 0 10px rgba(201, 168, 76, 0.6); }
-#live-dot[data-color="red"]   { background: var(--vermilion); box-shadow: 0 0 10px rgba(224, 92, 92, 0.6); }
+#live-dot[data-color="green"] { background: var(--green); box-shadow: 0 0 10px rgba(52, 211, 153, 0.6); }
+#live-dot[data-color="amber"] { background: var(--brass); box-shadow: 0 0 10px rgba(245, 158, 11, 0.6); }
+#live-dot[data-color="red"]   { background: var(--vermilion); box-shadow: 0 0 10px rgba(248, 113, 113, 0.6); }
 #live-note { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 
 /* 谱面：暗色琴桌上摊开的一页白纸（OSMD 画黑色符头，底必须是纸） */
@@ -570,7 +561,6 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .metric-grid:empty { display: none; }
 .metric-card {
   background: var(--glass);
-  backdrop-filter: blur(14px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.9rem 0.8rem;
@@ -620,9 +610,9 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   font-size: 0.73rem;
   font-weight: 600;
 }
-.chip.warn { background: rgba(224, 122, 53, 0.16); color: var(--warning); }
-.chip.bad { background: rgba(224, 92, 92, 0.16); color: var(--vermilion); }
-.chip.good { background: rgba(76, 175, 130, 0.16); color: var(--green); }
+.chip.warn { background: rgba(251, 146, 60, 0.16); color: var(--warning); }
+.chip.bad { background: rgba(248, 113, 113, 0.16); color: var(--vermilion); }
+.chip.good { background: rgba(52, 211, 153, 0.16); color: var(--green); }
 
 /* 分数圆环 */
 .ring { flex-shrink: 0; position: relative; display: inline-flex; align-items: center; justify-content: center; }
@@ -648,7 +638,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 #recurring-note {
   margin: 0 0 0.7rem;
   padding: 0.6rem 0.85rem;
-  background: rgba(224, 92, 92, 0.1);
+  background: rgba(248, 113, 113, 0.1);
   border-left: 3px solid var(--vermilion);
   border-radius: var(--radius-sm);
   font-size: 0.88rem;
@@ -669,7 +659,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   display: block;
   margin-top: 0.5rem;
   padding-top: 0.45rem;
-  border-top: 1px dashed rgba(201, 168, 76, 0.4);
+  border-top: 1px dashed rgba(245, 158, 11, 0.4);
   font-size: 0.85rem;
   color: var(--brass-deep);
 }
@@ -696,7 +686,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   gap: 0.7rem;
   margin: 0 0 0.75rem;
   padding: 0.55rem 0.85rem;
-  background: rgba(238, 242, 247, 0.04);
+  background: rgba(148, 163, 184, 0.04);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   font-size: 0.85rem;
@@ -728,7 +718,6 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .rx-card {
   padding: 0.95rem 1.05rem;
   background: var(--glass);
-  backdrop-filter: blur(14px);
   border: 1px solid var(--border);
   border-left: 3px solid var(--brass);
   border-radius: var(--radius);
@@ -774,7 +763,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   gap: 0.7rem;
   padding: 0.7rem 0.9rem;
   margin-bottom: 0.5rem;
-  background: rgba(238, 242, 247, 0.045);
+  background: rgba(148, 163, 184, 0.045);
   border-radius: var(--radius-sm);
   font-size: 0.88rem;
 }
@@ -826,7 +815,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   padding: 0.6rem 0.8rem;
   margin: 0.9rem 0 0;
   background: var(--brass-lite);
-  border: 1px solid rgba(201, 168, 76, 0.3);
+  border: 1px solid rgba(245, 158, 11, 0.3);
   border-radius: var(--radius-sm);
   font-size: 0.86rem;
 }
@@ -841,7 +830,6 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   display: flex;
   flex-direction: column;
   background: var(--glass);
-  backdrop-filter: blur(14px);
   border-right: 1px solid var(--border);
 }
 .side-brand { display: flex; align-items: center; gap: 0.6rem; padding: 1rem; border-bottom: 1px solid var(--border); }
@@ -863,7 +851,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   color: var(--muted-fg);
   text-align: left;
 }
-.side-nav button:hover { background: rgba(238, 242, 247, 0.06); color: var(--ink); }
+.side-nav button:hover { background: rgba(148, 163, 184, 0.06); color: var(--ink); }
 .side-nav button.active { background: var(--brass-lite); color: var(--brass-deep); font-weight: 600; }
 .side-nav button i { font-style: normal; font-size: 1.05rem; }
 .side-foot { margin: 0.7rem; border-top: 1px solid var(--border) !important; border-radius: 0 !important; padding-top: 0.9rem !important; }
@@ -873,7 +861,6 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.8rem; margin: 1.2rem 0; }
 .stat-card {
   background: var(--glass);
-  backdrop-filter: blur(14px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.9rem 1rem;
@@ -912,7 +899,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .hm-3 { background: #d8bd63; color: #2a2109; }
 .hm-2 { background: #d98a3c; color: #2a1a08; }
 .hm-1 { background: var(--vermilion); color: #2a0b0b; }
-.hm-0 { background: rgba(238, 242, 247, 0.07); color: var(--muted-fg); cursor: default; }
+.hm-0 { background: rgba(148, 163, 184, 0.07); color: var(--muted-fg); cursor: default; }
 .hm-legend {
   display: flex;
   flex-wrap: wrap;
@@ -927,8 +914,8 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .hm-weakest { font-size: 0.87rem; margin: 0.4rem 0; line-height: 1.75; }
 .hm-tip {
   font-size: 0.87rem;
-  background: rgba(76, 175, 130, 0.1);
-  border: 1px solid rgba(76, 175, 130, 0.3);
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.3);
   border-radius: var(--radius-sm);
   padding: 0.6rem 0.85rem;
   line-height: 1.7;
@@ -1000,6 +987,99 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   .ab-step { display: none; }
   .action-bar { width: calc(100vw - 24px); padding-left: 0.6rem; }
   .action-bar > button { width: 100%; }
+}
+
+/* ── 口型镜像（画面）───────────────────────────────────────────────────── */
+#mouth-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.ghost-btn {
+  padding: 0.3rem 0.7rem; border-radius: var(--pill); cursor: pointer;
+  background: none; border: 1px solid var(--border-strong); color: var(--muted-fg);
+  font-family: inherit; font-size: 0.72rem; font-weight: 600;
+}
+.ghost-btn:hover { color: var(--ink); border-color: var(--brass); }
+.ghost-btn[data-on="1"] { background: var(--brass-lite); color: var(--brass-deep); border-color: var(--brass); }
+#mouth-stage { position: relative; overflow: hidden; border-radius: var(--radius-sm); background: #000; border: 1px solid var(--border); }
+#mouth-video { display: block; width: 100%; transform: scaleX(-1); }
+.mouth-guide { position: absolute; inset: 0; pointer-events: none; }
+.mg-face {
+  position: absolute; left: 50%; top: 45%; width: 46%; height: 62%;
+  transform: translate(-50%, -50%); border: 2px dashed rgba(255, 255, 255, 0.25); border-radius: 50%;
+}
+.mg-mouth {
+  position: absolute; left: 50%; top: 70%; width: 24%; height: 14%;
+  transform: translate(-50%, -50%); border: 2px solid var(--accent); border-radius: var(--pill);
+}
+.mouth-bar { position: relative; height: 10px; margin: 0.7rem 0 0.5rem; border-radius: var(--pill); background: var(--card-3); }
+#mouth-fill { height: 100%; width: 0; border-radius: var(--pill); background: var(--accent); transition: width 0.15s linear; }
+#mouth-target { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--brass); }
+.mouth-hint {
+  margin: 0.5rem 0 0; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); text-align: center;
+  font-size: 0.86rem; font-weight: 700; color: var(--muted-fg);
+}
+.mouth-hint[data-level="ok"] { color: var(--green); border-color: var(--green); background: rgba(52, 211, 153, 0.12); }
+.mouth-hint[data-level="low"] { color: var(--warning); border-color: var(--warning); background: rgba(251, 146, 60, 0.12); }
+.mouth-hint[data-level="high"] { color: var(--vermilion); border-color: var(--vermilion); background: rgba(248, 113, 113, 0.12); }
+.mouth-note { margin: 0.5rem 0 0; font-size: 0.7rem; line-height: 1.6; color: var(--muted-fg); }
+
+/* ── 新手引导（聚光罩 + 气泡）────────────────────────────────────────────── */
+.tour-root { position: fixed; inset: 0; z-index: 100; }
+/* 聚光：一个巨大的外阴影把除目标外的整屏压暗，比挖洞省事 */
+.tour-spot {
+  position: absolute;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 9999px rgba(4, 8, 18, 0.78);
+  outline: 2px solid var(--brass);
+  pointer-events: none;
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tour-dim { position: absolute; inset: 0; background: rgba(4, 8, 18, 0.85); }
+.tour-bubble {
+  position: absolute;
+  width: min(340px, calc(100vw - 32px));
+  padding: 1.1rem 1.2rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.tour-bubble.centered { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.tour-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.tour-counter { font-size: 0.68rem; letter-spacing: 0.12em; color: var(--brass-deep); font-weight: 600; }
+.tour-skip {
+  background: none; border: none; padding: 0.15rem 0.3rem; cursor: pointer;
+  color: var(--muted-fg); font-size: 0.75rem; font-family: inherit;
+}
+.tour-skip:hover { color: var(--ink); }
+.tour-bubble h3 { margin: 0 0 0.4rem; font-family: var(--font-display); font-size: 1.02rem; letter-spacing: 0.03em; }
+.tour-bubble p { margin: 0; font-size: 0.84rem; line-height: 1.8; color: var(--muted-fg); }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 1.1rem; gap: 0.8rem; }
+.tour-dots { display: flex; gap: 0.3rem; }
+.tour-dots span { width: 6px; height: 6px; border-radius: var(--pill); background: var(--card-3); transition: width 0.2s, background 0.2s; }
+.tour-dots span.on { width: 20px; background: var(--brass); }
+.tour-btns { display: flex; gap: 0.45rem; }
+.tour-prev, .tour-next {
+  padding: 0.4rem 0.85rem; border-radius: var(--radius-sm); cursor: pointer;
+  font-family: inherit; font-size: 0.78rem; font-weight: 600;
+}
+.tour-prev { background: none; border: 1px solid var(--border-strong); color: var(--muted-fg); }
+.tour-prev:hover { color: var(--ink); }
+.tour-next { background: var(--brass); border: none; color: var(--brass-ink); }
+.tour-next:hover { filter: brightness(1.08); }
+/* 右下角常驻「新手指南」 */
+#tour-btn {
+  position: fixed; right: 1.4rem; bottom: 1.4rem; z-index: 60;
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.6rem 1rem; border: none; border-radius: var(--pill);
+  background: var(--brass); color: var(--brass-ink);
+  font-family: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.28);
+}
+#tour-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+@media (max-width: 720px) {
+  /* 手机上行动栏在底部，指南按钮上移免得叠在一起 */
+  #tour-btn { bottom: 4.6rem; right: 0.9rem; padding: 0.5rem 0.8rem; font-size: 0.74rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

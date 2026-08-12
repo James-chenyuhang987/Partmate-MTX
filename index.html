@@ -113,7 +113,7 @@
             <div id="lyric-line" hidden></div>
             <div id="pitch-graph" hidden></div>
 
-            <div class="transport">
+            <div class="transport" id="transport">
               <button id="stop-btn" class="round" title="停止（并出复盘）">⏹</button>
               <button id="play-btn" class="round round-lg primary" title="播放">▶</button>
               <button id="pause-btn" class="round" title="暂停">⏸</button>
@@ -192,6 +192,23 @@
             <div id="mixer-panel">
               <h3>分声部混音台</h3>
               <div id="mixer"></div>
+            </div>
+            <div id="mouth-panel">
+              <h3>口型镜像
+                <button id="mouth-toggle" class="ghost-btn" title="开启后画面只在本机处理，不上传、不留档">开启摄像头</button>
+              </h3>
+              <div id="mouth-body" hidden>
+                <div id="mouth-stage">
+                  <video id="mouth-video" muted playsinline></video>
+                  <div class="mouth-guide"><i class="mg-face"></i><i class="mg-mouth"></i></div>
+                </div>
+                <div class="mouth-bar" title="口部区域的暗像素占比，越大代表嘴张得越开">
+                  <div id="mouth-fill"></div>
+                  <i id="mouth-target"></i>
+                </div>
+                <p id="mouth-hint" class="mouth-hint">摄像头启动中…</p>
+                <p class="mouth-note">仅作镜子用：亮度启发式受光线与角度影响大，不计入任何评分。画面不离开这台设备。</p>
+              </div>
             </div>
           </div>
 
@@ -286,7 +303,7 @@
         <h1>数据仪表盘</h1>
         <p class="subtitle" id="cond-sub">声部 × 小节 · 一眼识别全团薄弱位置</p>
 
-        <div class="stat-grid">
+        <div class="stat-grid" id="cond-stats">
           <div class="stat-card"><span class="st-label">上报团员</span><b id="stat-members">—</b><i id="stat-members-sub">等待上报</i></div>
           <div class="stat-card"><span class="st-label">曲目</span><b id="stat-pieces">—</b><i>已有练习记录</i></div>
           <div class="stat-card"><span class="st-label">谱面长度</span><b id="stat-measures">—</b><i>小节</i></div>
@@ -334,6 +351,8 @@
         <button id="scan-hint-cancel" class="ghost">取消导入</button>
       </div>
     </div>
+
+    <button id="tour-btn" title="重看当前页面的新手引导">◔ 新手指南</button>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

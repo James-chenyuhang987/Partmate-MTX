@@ -131,10 +131,10 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
       id: 'counter_part',
       issueKind: 'bias',
       title: '对抗练习',
-      reason: `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑——弱引导下顶住干扰声部`,
+      reason: `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑——${s.part} 会被调大，而且每两小节故意唱错一个音，顶住别跟`,
       steps: [
-        `把 ${s.part} 调大、自己声部的引导压低，先听清两条线的区别`,
-        `刻意去听 ${s.part}，但不要跟着它走——听得见又不被带走才是声部独立`,
+        `先听清两条线的区别：${s.part} 调大了，你自己声部的引导压低了`,
+        `${s.part} 会故意唱错几个音（不是程序出错）——听得见又不被带走，才是声部独立`,
         '最后一遍完全靠自己带住旋律',
       ],
       fromMeasure: s.fromMeasure,
