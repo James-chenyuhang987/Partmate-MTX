@@ -144,9 +144,12 @@ function setLoopBeats(from: number, to: number, repeats: number | null = null): 
 function updateLoopStatus(): void {
   if (!loopRegion) return;
   const range = `第 ${beatToMeasure(loopRegion.from)}–${beatToMeasure(Math.max(loopRegion.from, loopRegion.to - 0.01))} 小节`;
-  $('loop-status').textContent = loopRegion.repeatsLeft === null
+  const left = loopRegion.repeatsLeft;
+  $('loop-status').textContent = left === null
     ? `循环：${range}`
-    : `循环：${range} · 还剩 ${loopRegion.repeatsLeft} 遍（唱完自动出反馈）`;
+    : left <= 1
+      ? `专项练习：${range}（唱完这遍自动出反馈）`
+      : `专项练习：${range} · 还剩 ${left} 遍（唱完自动出反馈）`;
 }
 
 function clearLoop(): void {
@@ -470,7 +473,7 @@ function startPrescription(rx: Prescription): void {
   stop();
   showStep(1); // 处方练习也要看着谱子唱（循环区间会画在光标上）
   const range = measureRangeToBeats(rx.fromMeasure, rx.toMeasure);
-  // 唱够遍数自动收尾出反馈——处方练习必须有终点，否则闭环卡在循环里
+  // 唱完就收尾出反馈——处方练习必须有终点，否则闭环卡在循环里
   setLoopBeats(range.from, range.to, SCORING.prescription.loopRepeats);
   setTempoMultiplier(rx.tempoMultiplier);
   $<HTMLSelectElement>('guide-level').value = rx.guideLevel;
