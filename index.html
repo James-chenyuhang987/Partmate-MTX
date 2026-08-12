@@ -221,6 +221,11 @@
 
         <!-- ── 第 2 步：练习反馈 ── -->
         <section class="pane" id="pane-2" hidden>
+          <div class="sec-head">
+            <p class="sec-kicker">练习反馈</p>
+            <h2 class="sec-title">这一遍唱成什么样</h2>
+            <p class="sec-lead">每个指标旁的 ⓘ 说明它量的是什么。检测不到的维度会留白并说明原因，不用 0 充数。</p>
+          </div>
           <div class="metric-grid" id="metric-grid"></div>
           <section class="card" id="review" hidden>
             <h2>演唱回顾</h2>
@@ -246,13 +251,11 @@
         </section>
 
         <!-- ── 第 3 步：专项练习 ── -->
-        <section class="pane" id="pane-3" hidden>
-          <div class="card icon-head">
-            <span class="ih-icon">🎯</span>
-            <span>
-              <b>推荐专项练习</b>
-              <i>按「起唱 &gt; 节奏 &gt; 音准」优先级，从本次判定结论自动开出的处方；点开始即自动设好循环区间、速度与引导档。</i>
-            </span>
+        <section class="pane pane-narrow" id="pane-3" hidden>
+          <div class="sec-head">
+            <p class="sec-kicker">专项练习</p>
+            <h2 class="sec-title">按本次判定开出的处方</h2>
+            <p class="sec-lead">按「起唱 &gt; 节奏 &gt; 音准」优先级自动开出；点开始即设好循环区间、速度与引导档，唱完这遍自动出反馈。</p>
           </div>
           <div id="prescriptions"></div>
           <p class="pane-empty" id="rx-empty">
@@ -261,10 +264,13 @@
         </section>
 
         <!-- ── 第 4 步：无引导复测 ── -->
-        <section class="pane" id="pane-4" hidden>
+        <section class="pane pane-narrow" id="pane-4" hidden>
+          <div class="sec-head">
+            <p class="sec-kicker">无引导复测</p>
+            <h2 class="sec-title">撤掉引导，独立唱一遍</h2>
+            <p class="sec-lead">引导音关掉、回到原调重唱同一段——练的时候跟着提示唱得好不算学会，撤了还准才算。</p>
+          </div>
           <div class="card">
-            <h2>无引导复测</h2>
-            <p class="subtitle">撤掉自己声部的引导音，在原调下重唱一遍，检验是否真的独立唱得住。</p>
             <div id="retest-panel"></div>
           </div>
         </section>
@@ -300,8 +306,11 @@
       </aside>
 
       <main class="cond-main">
-        <h1>数据仪表盘</h1>
-        <p class="subtitle" id="cond-sub">声部 × 小节 · 一眼识别全团薄弱位置</p>
+        <div class="sec-head">
+          <p class="sec-kicker">指挥端</p>
+          <h1 class="sec-title">数据仪表盘</h1>
+          <p class="sec-lead" id="cond-sub">声部 × 小节 · 一眼识别全团薄弱位置</p>
+        </div>
 
         <div class="stat-grid" id="cond-stats">
           <div class="stat-card"><span class="st-label">上报团员</span><b id="stat-members">—</b><i id="stat-members-sub">等待上报</i></div>

@@ -321,8 +321,11 @@ input[type="checkbox"] { accent-color: var(--brass); }
 }
 .step.current i { animation: step-breathe 2.4s ease-in-out infinite; }
 
-.practice-main { max-width: 1100px; margin: 0 auto; padding: 1.2rem 1rem 6.5rem; }
-.pane { display: flex; flex-direction: column; gap: 1rem; }
+.practice-main { max-width: 1100px; margin: 0 auto; padding: 1.4rem 1rem 6.5rem; }
+/* 以文本与卡片为主的面板走窄栏（他那版 max-w-3xl 的读感）；
+   谱面、钢琴卷帘、热力图吃宽度，不套窄栏——那是"一看就不行"的地方 */
+.pane-narrow { max-width: 760px; margin: 0 auto; width: 100%; }
+.pane { display: flex; flex-direction: column; gap: 1.4rem; }
 
 /* 浮岛 dock：不贴边通栏，悬浮的玻璃药丸（签名交互件） */
 .action-bar {
@@ -353,7 +356,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
   background: var(--glass);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1.15rem 1.3rem;
+  padding: 1.35rem 1.45rem;
   box-shadow: var(--shadow-card);
 }
 .card > h2 {
@@ -367,14 +370,7 @@ input[type="checkbox"] { accent-color: var(--brass); }
 }
 /* 五线谱线：标题写在渐隐的手稿纸上 */
 .card > h2::after {
-  content: "";
-  flex: 1;
-  height: 21px;
-  min-width: 60px;
-  background: repeating-linear-gradient(to bottom, var(--staff-line) 0 1px, transparent 1px 5px);
-  background-size: 100% 21px;
-  background-repeat: no-repeat;
-  opacity: 0.28;
+  content: none;
   -webkit-mask-image: linear-gradient(to right, #000 30%, transparent 96%);
   mask-image: linear-gradient(to right, #000 30%, transparent 96%);
 }
@@ -557,18 +553,18 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 }
 
 /* ── 五维指标卡 ── */
-.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.8rem; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.75rem; }
 .metric-grid:empty { display: none; }
 .metric-card {
   background: var(--glass);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.9rem 0.8rem;
-  text-align: center;
+  border-radius: var(--radius-sm);
+  padding: 1.05rem 1.1rem;
+  text-align: left;
   box-shadow: var(--shadow-card);
 }
-.metric-card .mc-label { display: block; font-size: 0.72rem; letter-spacing: 0.1em; color: var(--muted-fg); font-weight: 600; }
-.metric-card .mc-value { display: block; margin: 0.35rem 0 0.1rem; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 1.75rem; font-weight: 700; }
+.metric-card .mc-label { display: block; font-size: 0.73rem; letter-spacing: 0.06em; color: var(--muted-fg); font-weight: 600; }
+.metric-card .mc-value { display: block; margin: 0.35rem 0 0.1rem; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
 .metric-card .mc-value small { font-size: 0.9rem; color: var(--muted-fg); font-weight: 500; }
 .metric-card .mc-sub { display: block; font-size: 0.7rem; color: var(--muted-fg); }
 .metric-card.wide { grid-column: 1 / -1; display: flex; align-items: center; gap: 1.3rem; text-align: left; padding: 1.2rem 1.3rem; }
@@ -712,11 +708,13 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 #review-canvas { height: 260px; display: block; }
 
 /* ── 处方卡 ── */
-#prescriptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0.85rem; }
+/* 窄栏里处方卡通栏堆叠（三步练法是要读的，不该压成豆腐块）；宽栏时才两列 */
+#prescriptions { display: grid; grid-template-columns: 1fr; gap: 0.9rem; }
+.pane:not(.pane-narrow) #prescriptions { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 #prescriptions:empty { display: none; }
 #prescriptions h3 { grid-column: 1 / -1; margin: 0; font-size: 0.78rem; }
 .rx-card {
-  padding: 0.95rem 1.05rem;
+  padding: 1.15rem 1.25rem;
   background: var(--glass);
   border: 1px solid var(--border);
   border-left: 3px solid var(--brass);
@@ -776,6 +774,16 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .full-btn { width: 100%; margin-top: 0.9rem; padding: 0.72rem; font-size: 0.95rem; }
 
 /* ── 练习报告 ── */
+/* ── 分区标题（他那版的排版：小字号眉标压大标题 + 引导句）── */
+.sec-head { padding: 0.2rem 0.2rem 0; }
+.sec-kicker {
+  margin: 0; font-size: 0.68rem; letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--muted-fg); font-weight: 600;
+}
+.sec-title { margin: 0.4rem 0 0; font-size: 1.32rem; letter-spacing: 0.02em; font-weight: 700; }
+.sec-title::after { content: none; }
+.sec-lead { margin: 0.6rem 0 0; font-size: 0.86rem; line-height: 1.85; color: var(--muted-fg); max-width: 46rem; }
+
 /* ── 练习报告（照 part-mate-flow 的排版：窄栏 + 眉标大标题 + 统计卡 + 柱状图）── */
 .report-card { max-width: 720px; margin: 0 auto; padding: 1.6rem 1.7rem 1.5rem; }
 .rp-kicker {
@@ -881,16 +889,16 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 
 .cond-main { flex: 1; min-width: 0; padding: 1.6rem 1.8rem 2.5rem; }
 .cond-main h1 { margin: 0 0 0.3rem; font-size: 1.5rem; letter-spacing: 0.05em; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.8rem; margin: 1.2rem 0; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.75rem; margin: 1.4rem 0; }
 .stat-card {
   background: var(--glass);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  padding: 1.05rem 1.1rem;
   box-shadow: var(--shadow-card);
 }
 .st-label { display: block; font-size: 0.74rem; letter-spacing: 0.08em; color: var(--muted-fg); font-weight: 600; }
-.stat-card b { display: block; margin: 0.3rem 0 0.1rem; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 1.7rem; color: var(--brass-deep); }
+.stat-card b { display: block; margin: 0.35rem 0 0.1rem; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 1.9rem; line-height: 1.1; color: var(--brass-deep); }
 .stat-card i { font-style: normal; font-size: 0.73rem; color: var(--muted-fg); }
 
 /* ── 热力图（class 由 heatmap-view.ts 生成）── */

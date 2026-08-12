@@ -533,9 +533,6 @@ function renderPrescriptions(list: Prescription[], attempts: RxAttempt[] = []): 
   const box = $('prescriptions');
   box.innerHTML = '';
   if (list.length === 0) return;
-  const heading = document.createElement('h3');
-  heading.textContent = '处方练习';
-  box.append(heading);
   for (const rx of list) {
     const card = document.createElement('div');
     card.className = 'rx-card';
