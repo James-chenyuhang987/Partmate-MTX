@@ -126,9 +126,23 @@ function markSeen(tourId: string, completed: boolean): void {
 export function endTour(completed = false): void {
   if (active) markSeen(active.tourId, completed);
   active = null;
+  if (settleTimer !== null) {
+    clearTimeout(settleTimer);
+    settleTimer = null;
+  }
   root?.remove();
   root = null;
   document.removeEventListener('keydown', onKey);
+  window.removeEventListener('scroll', reposition, true);
+  window.removeEventListener('resize', reposition);
+}
+
+/** 用户自己滚页面/转屏时，框要跟着目标走。 */
+function reposition(): void {
+  if (!active) return;
+  const step = active.steps[active.index];
+  const target = step.target ? document.getElementById(step.target) : null;
+  if (target && target.offsetParent !== null) paint(step, target);
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -164,8 +178,13 @@ export function startTour(tourId: string, force = false): void {
   endTour(false); // 换一套之前先收掉旧的（不覆盖已看标记：endTour 会把旧的记成看过）
   active = { steps, index: 0, tourId };
   document.addEventListener('keydown', onKey);
+  window.addEventListener('scroll', reposition, true);
+  window.addEventListener('resize', reposition);
   render();
 }
+
+/** 滚动结束后的重定位定时器（smooth 滚动没有同步的结束点） */
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function render(): void {
   if (!active) return;
@@ -179,23 +198,61 @@ function render(): void {
   root.className = 'tour-root';
 
   if (visible && target) {
-    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    const r = target.getBoundingClientRect();
-    const pad = 8;
-    const hole = document.createElement('div');
-    hole.className = 'tour-spot';
-    hole.style.top = `${r.top - pad}px`;
-    hole.style.left = `${r.left - pad}px`;
-    hole.style.width = `${r.width + pad * 2}px`;
-    hole.style.height = `${r.height + pad * 2}px`;
-    root.append(hole);
-    root.append(bubble(step, positionFor(r)));
+    // 关键：用**瞬时**滚动，不用 smooth。
+    // smooth 是异步的，滚动还在进行时量到的是旧坐标，框就会停在错位置上（原型靠
+    // 一个 420ms 的重测打补丁）；而且那段动画本身就是用户感到的"延迟"。
+    // 瞬时滚动返回时 rect 已经是最终值，测量即准、点下一步即到位。
+    if (!inComfortableView(target)) target.scrollIntoView({ block: 'center', behavior: 'auto' });
+    paint(step, target);
+    // 兜底重测一次：字体/图片/谱面回流会让位置再动一点点
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      if (active) paint(step, target);
+    }, 80);
   } else {
     const dim = document.createElement('div');
     dim.className = 'tour-dim';
     root.append(dim, bubble(step, { centered: true }));
   }
   document.body.append(root);
+}
+
+/** 目标已经在视野中间大半区域内就别滚了——不必要的滚动就是那种"晃一下"的延迟感。 */
+function inComfortableView(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  const margin = window.innerHeight * 0.12;
+  return r.top >= margin && r.bottom <= window.innerHeight - margin;
+}
+
+/** 按目标当前位置画（或更新）聚光罩与气泡。可反复调用。 */
+function paint(step: TourStep, target: HTMLElement): void {
+  if (!root) return;
+  const r = target.getBoundingClientRect();
+  const pad = 8;
+  let hole = root.querySelector<HTMLElement>('.tour-spot');
+  if (!hole) {
+    hole = document.createElement('div');
+    hole.className = 'tour-spot';
+    root.append(hole);
+  }
+  hole.style.top = `${r.top - pad}px`;
+  hole.style.left = `${r.left - pad}px`;
+  hole.style.width = `${r.width + pad * 2}px`;
+  hole.style.height = `${r.height + pad * 2}px`;
+
+  const pos = positionFor(r);
+  let box = root.querySelector<HTMLElement>('.tour-bubble');
+  if (!box) {
+    box = bubble(step, pos);
+    root.append(box);
+    return;
+  }
+  // 已经在的气泡只挪位置，不重建——重建会让内容闪一下
+  box.classList.toggle('centered', pos.centered === true);
+  box.style.top = pos.top !== undefined ? `${pos.top}px` : '';
+  box.style.bottom = pos.bottom !== undefined ? `${pos.bottom}px` : '';
+  box.style.left = pos.left !== undefined ? `${pos.left}px` : '';
 }
 
 interface BubblePos {
@@ -205,15 +262,23 @@ interface BubblePos {
   centered?: boolean;
 }
 
-/** 气泡放目标下面，下面不够就放上面；左右夹在视口内。 */
+/** 气泡估高（够放不下的判断用；真实高度随文案长度浮动，留够余量） */
+const BUBBLE_H = 215;
+
+/**
+ * 气泡位置：下方够就放下方，否则放上方；两侧都放不下（目标很高，比如整块谱面）
+ * 就居中浮在目标上——聚光罩已经把目标圈出来了，气泡盖住一点不影响理解，
+ * 比溢出屏幕外看不见强。
+ */
 function positionFor(r: DOMRect): BubblePos {
   const width = Math.min(340, window.innerWidth - 32);
-  const below = r.bottom + 250 < window.innerHeight;
-  return {
-    top: below ? r.bottom + 22 : undefined,
-    bottom: below ? undefined : window.innerHeight - r.top + 22,
-    left: Math.min(Math.max(r.left, 16), Math.max(16, window.innerWidth - width - 16)),
-  };
+  const gap = 22;
+  const left = Math.min(Math.max(r.left, 16), Math.max(16, window.innerWidth - width - 16));
+  const roomBelow = window.innerHeight - r.bottom - gap;
+  const roomAbove = r.top - gap;
+  if (roomBelow >= BUBBLE_H) return { top: r.bottom + gap, left };
+  if (roomAbove >= BUBBLE_H) return { bottom: window.innerHeight - r.top + gap, left };
+  return { centered: true };
 }
 
 function bubble(step: TourStep, pos: BubblePos): HTMLElement {
@@ -270,6 +335,3 @@ function bubble(step: TourStep, pos: BubblePos): HTMLElement {
   box.append(head, title, body, foot);
   return box;
 }
-
-/** 视口变化时重新定位（引导开着的时候用户可能转屏或滚动）。 */
-window.addEventListener('resize', () => { if (active) render(); });

@@ -1866,7 +1866,7 @@ function showView(view: ViewName): void {
   currentTour = view === 'practice' ? 'member' : view === 'conductor' ? 'conductor' : 'home';
   endTour(false); // 换页先收掉上一页的引导，别指着已经藏起来的元素
   // 首次进这一页自动放一遍（看过就不再打扰）；等面板显示出来再量位置
-  window.setTimeout(() => startTour(currentTour), 600);
+  window.setTimeout(() => startTour(currentTour), 260);
 }
 
 /** 当前页面对应哪套新手引导（右下角按钮重放它） */
@@ -1883,7 +1883,7 @@ if (location.hash === '#conductor' || location.hash === '#practice') {
   showView(location.hash.slice(1) as ViewName);
 } else {
   // 首屏落在首页：showView 没被调用过，首次访问的引导要在这里起
-  window.setTimeout(() => startTour('home'), 800);
+  window.setTimeout(() => startTour('home'), 320);
 }
 
 // ══ 五步向导（跟练 → 练习反馈 → 专项练习 → 无引导复测 → 练习报告）══════════════
