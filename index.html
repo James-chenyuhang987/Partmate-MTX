@@ -52,6 +52,18 @@
             <p>查看全团多维热力图、逐小节掌握度与薄弱位置分布</p>
             <span class="rc-go brass-fg">查看仪表盘 →</span>
           </button>
+
+          <button id="home-harmony" class="role-card">
+            <span class="rc-icon accent" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M9 18V6l10-2v12" />
+                <circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" />
+              </svg>
+            </span>
+            <b>和声工坊</b>
+            <p>给一条主唱干声自动配三声部和声，多轨试听与编排查看</p>
+            <span class="rc-go accent-fg">开始配和声 →</span>
+          </button>
         </div>
       </section>
 
@@ -352,6 +364,74 @@
     </div>
 
     <!-- 扫描前小问题（帮助识别：divisi 段落会让引擎多认声部） -->
+
+    <!-- ══════════════ 和声工坊（harmony pipeline）══════════════ -->
+    <div id="view-harmony" hidden>
+      <header class="practice-top">
+        <div class="ptop-row">
+          <button id="harmony-back" class="ghost">‹ 返回</button>
+          <div class="ptop-piece">
+            <span class="ptop-note">♫</span>
+            <b>和声工坊</b>
+            <span>给一条主唱干声自动配三声部和声</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="practice-main">
+        <section class="pane pane-narrow">
+          <div class="sec-head">
+            <p class="sec-kicker">和声工坊</p>
+            <h2 class="sec-title">自动配和声，多轨试听</h2>
+            <p class="sec-lead">
+              转谱 → 编排（调内三度 / 六度，带段落与和弦规则）→ 移调渲染 → BGV 处理链。
+              产出主唱、三个和声声部、和声总线与总混音，可逐轨开关试听。生成结果不参与任何评分。
+            </p>
+          </div>
+
+          <p id="harmony-service" class="warn-hint" hidden></p>
+
+          <div class="card">
+            <h2>输入</h2>
+            <div class="row">
+              <label class="scan-label" title="主唱干声（越干净越好——带伴奏会让转谱整段错）">
+                选择主唱干声 <input type="file" id="harmony-file" accept="audio/*" hidden />
+              </label>
+              <label title="留空或 auto 自动检测；也可手填如 F#m / Cmaj">调性
+                <input type="text" id="harmony-key" placeholder="auto" style="width:6em" />
+              </label>
+              <label title="声部数量与音程组合">编排
+                <select id="harmony-preset">
+                  <option value="rich" selected>rich（三声部）</option>
+                  <option value="full">full（三声部 + 段落规则）</option>
+                  <option value="simple">simple（单条三度）</option>
+                </select>
+              </label>
+              <label title="给起音与音准加一点人为的不齐，减轻复制人感">
+                <input type="checkbox" id="harmony-humanize" checked /> 人性化
+              </label>
+              <button id="harmony-run" class="primary">生成和声</button>
+              <span id="harmony-status"></span>
+            </div>
+          </div>
+
+          <div class="card" id="harmony-result" hidden>
+            <h2>多轨试听</h2>
+            <div class="transport">
+              <button id="harmony-stop" class="round" title="停止并回到开头">⏹</button>
+              <button id="harmony-play" class="round round-lg primary">▶ 播放</button>
+              <span id="harmony-time" class="hm-time">0:00 / 0:00</span>
+            </div>
+            <input type="range" id="harmony-seek" min="0" max="1000" value="0" class="hm-seek" />
+            <div id="harmony-tracks"></div>
+            <p class="hint">M = 静音这一轨，S = 只听这一轨。多轨共用一个时钟起播，声部之间不会漂移。</p>
+            <h3>声部编排</h3>
+            <div id="harmony-plan" hidden></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
     <div id="scan-hint-overlay" class="mask-overlay" hidden>
       <div class="mask-panel hint-panel">
         <b>这份谱有几个人声声部？</b>

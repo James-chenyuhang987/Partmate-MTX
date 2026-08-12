@@ -1052,6 +1052,41 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   color: var(--warning);
 }
 
+/* ── 和声工坊：多轨播放器 + 声部编排 ────────────────────────────────────── */
+.hm-time { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 0.86rem; color: var(--muted-fg); }
+.hm-seek { width: 100%; margin: 0.7rem 0 1rem; accent-color: var(--brass); }
+.hm-track {
+  display: grid;
+  grid-template-columns: 8.5rem auto auto 1fr;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.2rem;
+  border-bottom: 1px solid var(--border);
+  transition: opacity 0.15s;
+}
+.hm-track[data-silent="true"] { opacity: 0.42; }
+.hm-track b { font-size: 0.85rem; letter-spacing: 0.03em; }
+.hm-track .hm-bad { display: block; font-style: normal; font-size: 0.68rem; color: var(--vermilion); }
+.hm-track input[type="range"] { width: 100%; accent-color: var(--accent); }
+.hm-track button.mini[data-on="1"] { background: var(--brass); border-color: var(--brass); color: var(--brass-ink); }
+
+.hm-voice { padding: 0.75rem 0 0.85rem; border-bottom: 1px solid var(--border); }
+.hm-voice:last-child { border-bottom: none; }
+.hm-voice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; }
+.hm-voice-head b { font-size: 0.85rem; }
+.hm-voice-head span { font-size: 0.76rem; color: var(--muted-fg); font-family: var(--font-data); }
+/* 时间轴条：每段是一个绝对定位的小块，横轴是全曲时间 */
+.hm-strip {
+  position: relative;
+  height: 16px;
+  margin: 0.5rem 0 0.4rem;
+  border-radius: 4px;
+  background: var(--card-3);
+  overflow: hidden;
+}
+.hm-strip i { position: absolute; top: 0; height: 100%; min-width: 2px; opacity: 0.85; }
+.hm-intervals { margin: 0; font-size: 0.75rem; color: var(--muted-fg); line-height: 1.7; }
+
 /* ── 口型镜像（画面）───────────────────────────────────────────────────── */
 #mouth-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
 .ghost-btn {

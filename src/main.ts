@@ -20,6 +20,7 @@ import { describeNextStep, masteryFor, rangeScore } from './practice/progression
 import { endTour, startTour } from './ui/tour';
 import { countWrong, withInterference, type InterferenceNote } from './practice/interference';
 import { MouthCoach, type MouthState } from './ui/mouth-coach';
+import { initHarmonyView } from './harmony/harmony-view';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -1897,12 +1898,13 @@ function refreshConductorHeatmap(): void {
   });
 }
 
-type ViewName = 'home' | 'practice' | 'conductor';
+type ViewName = 'home' | 'practice' | 'conductor' | 'harmony';
 
 function showView(view: ViewName): void {
   $('view-home').hidden = view !== 'home';
   $('view-practice').hidden = view !== 'practice';
   $('view-conductor').hidden = view !== 'conductor';
+  $('view-harmony').hidden = view !== 'harmony';
   if (view !== 'practice') stop(); // 离开练习页就别继续放音频了
   if (view === 'conductor') void loadConductorPage();
   if (view === 'practice') applyPendingScoreRender(); // 隐藏时排版的谱面宽度是错的
@@ -1920,11 +1922,14 @@ $('tour-btn').addEventListener('click', () => startTour(currentTour, true));
 
 $('home-student').addEventListener('click', () => showView('practice'));
 $('home-conductor').addEventListener('click', () => showView('conductor'));
+$('home-harmony').addEventListener('click', () => showView('harmony'));
+$('harmony-back').addEventListener('click', () => showView('home'));
+initHarmonyView(ctx); // 和声工坊：多轨播放器与本页共用一个 AudioContext
 $('back-home').addEventListener('click', () => showView('home'));
 $('side-home').addEventListener('click', () => showView('home'));
 $('piece-select').addEventListener('change', refreshConductorHeatmap);
 $('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
-if (location.hash === '#conductor' || location.hash === '#practice') {
+if (['#conductor', '#practice', '#harmony'].includes(location.hash)) {
   showView(location.hash.slice(1) as ViewName);
 } else {
   // 首屏落在首页：showView 没被调用过，首次访问的引导要在这里起
