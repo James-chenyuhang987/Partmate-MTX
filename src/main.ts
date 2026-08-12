@@ -349,7 +349,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   });
 }
 
-const VERDICT_CN: Record<string, string> = { early: '抢拍', late: '滞后', missed: '漏进', ok: '' };
+const VERDICT_CN: Record<string, string> = { early: '抢拍', late: '滞后', missed: '漏唱', ok: '' };
 
 /** 调本站 /api/explain（密钥只在服务端）；未配置或失败就静默隐藏。 */
 async function requestCoachNote(diagnosis: Record<string, unknown>): Promise<void> {
@@ -1154,7 +1154,7 @@ function renderEntryResult(r: EntryResult): void {
     ok: `✓ 进入准确 ${where}（偏差 ${ms}ms）`,
     early: `进入抢拍 ${where}（早了 ${ms}ms）`,
     late: `进入滞后 ${where}（晚了 ${ms}ms）`,
-    missed: `漏进 ${where}（窗口内未检测到目标音）`,
+    missed: `漏唱 ${where}（窗口内未检测到目标音）`,
   }[r.verdict];
   li.dataset.verdict = r.verdict;
   $('phrases').prepend(li);
@@ -1860,7 +1860,7 @@ function renderFeedbackPane(): void {
   if (s.missed > 0) {
     const chip = document.createElement('span');
     chip.className = 'chip warn';
-    chip.textContent = `漏进 ${s.missed} 处`;
+    chip.textContent = `漏唱 ${s.missed} 处`;
     body.append(chip);
   }
   if (s.deltaPct !== null) {
@@ -1884,9 +1884,9 @@ function renderFeedbackPane(): void {
     metricCard('音准', s.within50Pct.toFixed(0), '%',
       `≤50 音分 · 唱到 ${Math.round(s.noteCoverage * 100)}% 的音`, scoreColor(s.within50Pct)),
     entryPct === null
-      ? metricCard('进入', '—', '', '本次未检测到进入点')
-      : metricCard('进入', entryPct.toFixed(0), '%', `${s.entriesOk}/${s.entriesTotal} 准确`, scoreColor(entryPct)),
-    metricCard('漏进', String(s.missed), '', s.missed === 0 ? '没有漏唱' : '窗口内没唱出目标音',
+      ? metricCard('起唱准时率', '—', '', '本次未检测到进入点')
+      : metricCard('起唱准时率', entryPct.toFixed(0), '%', `${s.entriesOk}/${s.entriesTotal} 准确`, scoreColor(entryPct)),
+    metricCard('漏唱次数', String(s.missed), '', s.missed === 0 ? '没有漏唱' : '窗口内没唱出目标音',
       s.missed === 0 ? 'var(--green)' : 'var(--vermilion)'),
   );
 
@@ -1896,7 +1896,7 @@ function renderFeedbackPane(): void {
     grid.append(
       metricCard('节奏', String(r.rhythmScore), '', `起音均差 ${r.avgAbsOnsetErrorMs}ms · 覆盖 ${Math.round(r.coverage * 100)}%`, scoreColor(r.rhythmScore)),
       metricCard('时值', String(r.durationScore), '', r.durationShortCount > 0 ? `${r.durationShortCount} 个音收得偏早` : '时值保持完整', scoreColor(r.durationScore)),
-      metricCard('稳定度', String(r.stabilityScore), '',
+      metricCard('节奏稳定度', String(r.stabilityScore), '',
         r.issues.some((i) => i.type === 'rushing' || i.type === 'dragging')
           ? '有乐句越唱越赶/拖' : '乐句内不赶不拖',
         scoreColor(r.stabilityScore)),

@@ -43,7 +43,7 @@ export const RETEST_PASS_PCT: number = SCORING.retest.passPct;
 /** 音准处方触发线：整体命中低于该值才开"降速巩固" */
 const PITCH_RX_BELOW_PCT = SCORING.prescription.pitchRxBelowPct;
 
-const VERDICT_CN = { early: '抢拍', late: '滞后', missed: '漏进', ok: '' } as const;
+const VERDICT_CN = { early: '抢拍', late: '滞后', missed: '漏唱', ok: '' } as const;
 
 export function retestPassed(within50Pct: number): boolean {
   return within50Pct >= RETEST_PASS_PCT;
