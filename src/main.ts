@@ -11,6 +11,7 @@ import { ScoreRenderer } from './score/renderer';
 import { dimOtherParts } from './score/dim-parts';
 import { applyPartHints, type PartHints } from './score/parser';
 import { METRIC_HELP, SCORING, SCORING_VERSION, pitchGapVerdict } from './scoring/dictionary';
+import { loopAction, type LoopRegion } from './practice/loop-region';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -91,7 +92,7 @@ let lastReadoutMs = 0;
 let liveGraph: PitchGraphCanvas | null = null;
 
 // 练习闭环状态
-let loopRegion: { from: number; to: number } | null = null; // beat 区间 [from, to)
+let loopRegion: LoopRegion | null = null; // beat 区间 [from, to)，repeatsLeft=null 为无限
 let pendingLoopStartBeat: number | null = null; // shift+点击设起点后待终点
 let measureStarts = new Map<number, number>(); // 小节号 → 起始 beat（任意拍号通用）
 let guideLevel: GuideLevel = 'full';
@@ -131,11 +132,21 @@ function beatToMeasure(beat: number): number {
 }
 
 // ── 小节循环 ──────────────────────────────────────────────────────────────────
-function setLoopBeats(from: number, to: number): void {
-  loopRegion = from < to ? { from, to } : { from: to, to: from };
-  $('loop-status').textContent =
-    `循环：第 ${beatToMeasure(loopRegion.from)}–${beatToMeasure(Math.max(loopRegion.from, loopRegion.to - 0.01))} 小节`;
+/** @param repeats 唱几遍后自动收尾；null = 无限（手动循环） */
+function setLoopBeats(from: number, to: number, repeats: number | null = null): void {
+  loopRegion = from < to
+    ? { from, to, repeatsLeft: repeats }
+    : { from: to, to: from, repeatsLeft: repeats };
+  updateLoopStatus();
   $('loop-clear-btn').hidden = false;
+}
+
+function updateLoopStatus(): void {
+  if (!loopRegion) return;
+  const range = `第 ${beatToMeasure(loopRegion.from)}–${beatToMeasure(Math.max(loopRegion.from, loopRegion.to - 0.01))} 小节`;
+  $('loop-status').textContent = loopRegion.repeatsLeft === null
+    ? `循环：${range}`
+    : `循环：${range} · 还剩 ${loopRegion.repeatsLeft} 遍（唱完自动出反馈）`;
 }
 
 function clearLoop(): void {
@@ -448,14 +459,20 @@ function setTranspose(semitones: number): void {
   $('transpose-clear-btn').hidden = semitones === 0;
 }
 
+/** 设速度倍率（走 input 事件链，engine/谱面/状态条一起跟上）。 */
+function setTempoMultiplier(mult: number): void {
+  const slider = $<HTMLInputElement>('tempo');
+  slider.value = String(mult);
+  slider.dispatchEvent(new Event('input'));
+}
+
 function startPrescription(rx: Prescription): void {
   stop();
   showStep(1); // 处方练习也要看着谱子唱（循环区间会画在光标上）
   const range = measureRangeToBeats(rx.fromMeasure, rx.toMeasure);
-  setLoopBeats(range.from, range.to);
-  const tempoSlider = $<HTMLInputElement>('tempo');
-  tempoSlider.value = String(rx.tempoMultiplier);
-  tempoSlider.dispatchEvent(new Event('input'));
+  // 唱够遍数自动收尾出反馈——处方练习必须有终点，否则闭环卡在循环里
+  setLoopBeats(range.from, range.to, SCORING.prescription.loopRepeats);
+  setTempoMultiplier(rx.tempoMultiplier);
   $<HTMLSelectElement>('guide-level').value = rx.guideLevel;
   guideLevel = rx.guideLevel;
   activeRaisePart = rx.raisePart ?? null;
@@ -755,13 +772,24 @@ function tick(): void {
     return;
   }
   const beat = liveBeat();
-  // 小节循环：到终点跳回起点
-  if (loopRegion && beat >= loopRegion.to) {
-    if (demoActive()) (demoTrack as DemoTrack).seekToBeat(loopRegion.from);
-    else engine.seekToBeat(loopRegion.from);
-    cursor.seekToBeat(loopRegion.from);
-    rafId = requestAnimationFrame(tick);
-    return;
+  // 小节循环：到终点跳回起点；处方循环唱够遍数就收尾（否则永远出不了反馈）
+  if (loopRegion) {
+    const action = loopAction(loopRegion, beat);
+    if (action === 'finish') {
+      stop();
+      return;
+    }
+    if (action === 'rewind') {
+      if (loopRegion.repeatsLeft !== null) {
+        loopRegion.repeatsLeft -= 1;
+        updateLoopStatus();
+      }
+      if (demoActive()) (demoTrack as DemoTrack).seekToBeat(loopRegion.from);
+      else engine.seekToBeat(loopRegion.from);
+      cursor.seekToBeat(loopRegion.from);
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
   }
   // 曲终自动停（engine 本身不会自停），顺带触发复盘
   if (model && beat >= model.total_beats + 4) {
@@ -1710,11 +1738,21 @@ async function startTake(): Promise<void> {
   await play();
 }
 
-/** 无引导复测：必须撤掉自己声部的引导音、且回原调。 */
+/**
+ * 无引导复测：撤掉自己声部的引导音、回原调、回原速、清掉处方的循环区间。
+ *
+ * 前三件是"复测"的定义；清循环是必须的——处方练习留下的循环区间会让 tick
+ * 永远回跳，复测既不会自己结束，判的还只是那几小节、还在降速档上。
+ */
 async function startRetest(): Promise<void> {
   const guide = $<HTMLSelectElement>('guide-level');
   guide.value = 'none';
   guide.dispatchEvent(new Event('change')); // change 链里会顺带回原调 + 重设混音
+  clearLoop();
+  setTempoMultiplier(1);
+  activeRaisePart = null; // 对抗练习的干扰声部不能带进复测
+  applyMixerDefaults();
+  engine.seekToBeat(0); // 复测唱整首，不接在处方停下的那一小节
   showStep(1); // 复测也要看着谱子唱
   await startTake();
 }
