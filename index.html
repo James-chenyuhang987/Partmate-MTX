@@ -120,6 +120,7 @@
             </div>
             <div class="transport-sub">
               <button id="mic-btn" class="primary">开始跟唱</button>
+              <button id="mouth-jump" title="用摄像头看自己的口型（画面只在本机处理，不上传）">📹 口型镜像</button>
               <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
               <button id="loop-clear-btn" hidden>取消循环</button>
               <span id="transpose-status" hidden></span>
@@ -183,12 +184,17 @@
               <label title="男声按记谱高八度演唱时自动归一（取距参考音最近的八度）">
                 <input type="checkbox" id="octave-norm" checked /> 八度归一
               </label>
+              <label id="interfere-label" title="干扰声部会被调大，并且每两小节故意唱错一个音——练「听得见但不跟着走」">
+                <input type="checkbox" id="interfere-on" /> 干扰声部
+                <select id="interfere-part" disabled></select>
+              </label>
               <button id="calib-btn" title="戴耳机，跟着 8 声咔哒拍手，测出本设备的音频延迟">延迟校准</button>
               <span id="calib-status"></span>
               <label title="填名字后，每次跟唱的逐小节成绩会汇入指挥端热力图">名字
                 <input type="text" id="member-name" placeholder="团员姓名" style="width:6em" />
               </label>
             </div>
+            <p id="interfere-hint" class="warn-hint" hidden></p>
             <div id="mixer-panel">
               <h3>分声部混音台</h3>
               <div id="mixer"></div>

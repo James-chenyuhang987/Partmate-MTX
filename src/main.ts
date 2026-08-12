@@ -716,6 +716,7 @@ async function loadScore(source: File | string, fromOmr = false, hints?: PartHin
   }
   selectPart(model.parts[0] ?? '');
   buildMixer();
+  refreshInterferenceOptions();
 
   cursor = new ScoreCursor(renderer.osmd, model);
   engine.stop();
@@ -756,6 +757,7 @@ function selectPart(part: string): void {
   partNotes = model ? model.notes.filter((n) => n.part === part) : [];
   renderPartPills();
   applyMixerDefaults();
+  if (model) refreshInterferenceOptions(); // 干扰声部不能是自己那条线
   if (renderer?.loaded) dimOtherParts(renderer.osmd, part);
   if (model) updateTaskCard();
   // 歌词行（不识谱团员的主视图）：本声部有歌词才显示
@@ -838,7 +840,45 @@ function playbackNotes(): NoteModel[] {
   return takeInterference;
 }
 
+// ── 干扰声部开关：原来只有"被带跑"处方才会触发，正常练根本遇不到 ──────────────
+/** 手动开的干扰声部（与处方开的走同一条链路：activeRaisePart） */
+function refreshInterferenceOptions(): void {
+  const sel = $<HTMLSelectElement>('interfere-part');
+  const others = (model?.parts ?? []).filter((p) => p !== selectedPart);
+  sel.innerHTML = '';
+  for (const p of others) {
+    const o = document.createElement('option');
+    o.value = p;
+    o.textContent = p; // 声部名来自上传的谱面文件——只用 textContent
+    sel.append(o);
+  }
+  sel.disabled = !$<HTMLInputElement>('interfere-on').checked || others.length === 0;
+  // 换了声部后原来选的干扰声部可能就是自己了，重新对齐一次
+  if ($<HTMLInputElement>('interfere-on').checked && others.length > 0) applyInterferenceToggle();
+}
+
+function applyInterferenceToggle(): void {
+  const on = $<HTMLInputElement>('interfere-on').checked;
+  const sel = $<HTMLSelectElement>('interfere-part');
+  sel.disabled = !on || sel.options.length === 0;
+  activeRaisePart = on && sel.value ? sel.value : null;
+  applyMixerDefaults();
+  $('interfere-hint').hidden = !activeRaisePart;
+  if (activeRaisePart) {
+    $('interfere-hint').textContent = `${activeRaisePart} 会被调大，并且每两小节故意唱错一个音——顶住别跟着走，练完在报告页揭晓错在哪几小节`;
+  }
+}
+
+$('interfere-on').addEventListener('change', applyInterferenceToggle);
+$('interfere-part').addEventListener('change', applyInterferenceToggle);
+
 // ── 口型镜像（画面）：显式开启，画面不离开本机，结论不计入评分 ──────────────
+/** 跟唱那一行的入口：滚到面板并直接开摄像头 */
+$('mouth-jump').addEventListener('click', () => {
+  $('mouth-panel').scrollIntoView({ block: 'center', behavior: 'auto' });
+  if (!mouthCoach?.running) $('mouth-toggle').click();
+});
+
 let mouthCoach: MouthCoach | null = null;
 
 function updateMouthUI(s: MouthState): void {
@@ -1743,7 +1783,8 @@ $('mic-btn').addEventListener('click', () => { void toggleMic(); });
 $('loop-clear-btn').addEventListener('click', clearLoop);
 $<HTMLSelectElement>('guide-level').addEventListener('change', (e) => {
   guideLevel = (e.target as HTMLSelectElement).value as GuideLevel;
-  activeRaisePart = null; // 手动切档退出对抗模式
+  activeRaisePart = null; // 手动切档退出处方开的对抗模式
+  applyInterferenceToggle(); // 手动开的干扰声部要留着——勾选框还勾着就得有效
   // 复测必须在原调进行（提案：移低小三度过渡 → 原调复测）
   if (guideLevel === 'none' && activeTranspose !== 0) setTranspose(0);
   applyMixerDefaults();
@@ -1976,7 +2017,10 @@ async function startRetest(): Promise<void> {
   guide.dispatchEvent(new Event('change')); // change 链里会顺带回原调 + 重设混音
   clearLoop();
   setTempoMultiplier(1);
-  activeRaisePart = null; // 对抗练习的干扰声部不能带进复测
+  // 干扰声部不能带进复测：勾选框一起取消，别让界面和实际状态对不上
+  $<HTMLInputElement>('interfere-on').checked = false;
+  applyInterferenceToggle();
+  activeRaisePart = null;
   applyMixerDefaults();
   engine.seekToBeat(0); // 复测唱整首，不接在处方停下的那一小节
   showStep(1); // 复测也要看着谱子唱
