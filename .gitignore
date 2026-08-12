@@ -25,3 +25,12 @@ data/
 
 # Isolated feature worktrees
 .worktrees/
+
+# ---- Harmony ----
+harmony/.mvsep_token
+harmony/jobs/
+harmony/out*/
+harmony/venv/
+harmony/seed-vc/
+harmony/*.wav
+harmony/*.mp3
