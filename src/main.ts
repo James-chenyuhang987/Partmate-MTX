@@ -12,6 +12,11 @@ import { dimOtherParts } from './score/dim-parts';
 import { applyPartHints, type PartHints } from './score/parser';
 import { METRIC_HELP, SCORING, SCORING_VERSION, pitchGapVerdict } from './scoring/dictionary';
 import { loopAction, type LoopRegion } from './practice/loop-region';
+import {
+  appendRxAttempt, backfillRetention, describeStats, loadRxAttempts, pickByEffectiveness, rxStats,
+  type RxAttempt,
+} from './practice/rx-attempts';
+import { describeNextStep, masteryFor, rangeScore } from './practice/progression';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -44,7 +49,8 @@ import { buildRhythmScoreModel } from './rhythm/score-events';
 import { evaluateRhythm, type RhythmResult } from './rhythm/rhythm-evaluator';
 import { buildObservation } from './pitch/observation';
 import {
-  buildPrescriptions, RETEST_PASS_PCT, retestPassed, type GuideLevel, type Prescription,
+  buildPrescriptions, RETEST_PASS_PCT, retestPassed,
+  type GuideLevel, type IssueKind, type Prescription, type RxId,
 } from './practice/prescriptions';
 import {
   appendHistory, hasStaleVersionRecord, loadHistory, previousComparable, recurringWeakMeasures,
@@ -98,6 +104,10 @@ let measureStarts = new Map<number, number>(); // 小节号 → 起始 beat（�
 let guideLevel: GuideLevel = 'full';
 let activeRaisePart: string | null = null; // 对抗练习中调高的干扰声部
 let takeEntries: EntryResult[] = []; // 本次跟唱的进入判定（供处方路由）
+/** 正在练的处方（练前分在这里；练完结算疗效） */
+let activeRx: {
+  rxId: RxId; issueKind: IssueKind; fromMeasure: number; toMeasure: number; baselineScore: number;
+} | null = null;
 let takeGuideLevel: GuideLevel = 'full'; // 本次跟唱的引导档（判无引导复测）
 
 setSessionRecordingEnabled(true);
@@ -301,8 +311,14 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     + (biasText ? ` · ⚠ ${biasText}` : '');
   $('review').hidden = false;
 
+  // 处方疗效结算：这一遍如果是在练某张处方，就把练前/练后分记进疗效档案
+  const rxOutcome = record && comparable && model
+    ? settleRxAttempt(scores)
+    : null;
+
   // 音区疲劳（提案第三条诊断规则）：高音区乐句后半段渐进偏低
   const fatigueSpans = detectFatigue(frames, sungNotes());
+  const attempts = loadRxAttempts();
   const rx = buildPrescriptions({
     entries,
     biasSpans,
@@ -310,8 +326,27 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     rhythmIssues: rhythm?.issues,
     within50Pct: stats.within50Pct,
     worstMeasure: stats.worstMeasure,
+    // 同一问题有多个练法时，按这个人的疗效档案挑（没数据就用规则给的第一个）
+    rxPicker: (options) => pickByEffectiveness(options, attempts, SCORING_VERSION),
   });
-  renderPrescriptions(rx);
+  renderPrescriptions(rx, attempts);
+
+  // 下一步建议（引导渐撤 + 复习间隔）：练的那一段的掌握度决定换不换档
+  const measuresObj = Object.fromEntries(Object.entries(scores).map(([m, s]) => [m, s]));
+  const nextStep = model
+    ? describeNextStep({
+      mastery: masteryFor(loadHistory(), {
+        piece: model.title,
+        part: selectedPart,
+        fromMeasure: 1,
+        toMeasure: Math.ceil(model.total_beats / 4),
+        scoringVersion: SCORING_VERSION,
+      }),
+      current: takeGuideLevel,
+      passed: retestPassed(stats.within50Pct),
+      successfulRetests: countSuccessfulRetests(model.title, selectedPart),
+    })
+    : null;
 
   // 本次成绩留档：分步面板按需重绘（画布在隐藏的面板里量不到宽度）
   lastTake = {
@@ -329,6 +364,9 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
       deltaPct,
       passed: retestPassed(stats.within50Pct),
       transposed: activeTranspose !== 0,
+      measures: measuresObj,
+      rxOutcome,
+      nextStep,
     },
   };
 
@@ -419,7 +457,68 @@ function renderHistoryList(): void {
 renderHistoryList();
 
 // ── 处方卡 ────────────────────────────────────────────────────────────────────
-function renderPrescriptions(list: Prescription[]): void {
+/** 连续通过了几次无引导复测（从最近往前数，遇到一次没过就停）。 */
+function countSuccessfulRetests(piece: string, part: string): number {
+  const list = loadHistory().filter(
+    (r) => r.piece === piece && r.part === part && r.guideLevel === 'none'
+      && r.scoringVersion === SCORING_VERSION,
+  );
+  let n = 0;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!retestPassed(list[i].within50Pct)) break;
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * 结算上一张处方的疗效：练前分来自开处方那一遍，练后分是这一遍的同批小节。
+ * 无引导复测则改为回填保持率（练会了 ≠ 记住了）。
+ */
+function settleRxAttempt(scores: Record<number, number>): string | null {
+  if (!model) return null;
+  const measures = Object.fromEntries(Object.entries(scores).map(([m, s]) => [m, s]));
+  const where = { piece: model.title, part: selectedPart };
+
+  // 无引导复测：把所有待查处方的保持率一次填掉（复测唱整首，每段都有分）
+  if (takeGuideLevel === 'none') {
+    const { updated } = backfillRetention(
+      (from, to) => rangeScore(measures, from, to),
+      where,
+    );
+    if (updated.length === 0) return null;
+    return updated
+      .map((a) => (a.retentionKept
+        ? `保持住了：第 ${a.fromMeasure}–${a.toMeasure} 小节撤掉引导仍有 ${a.retentionScore} 分`
+        : `没保持住：第 ${a.fromMeasure}–${a.toMeasure} 小节撤引导后掉到 ${a.retentionScore} 分（练完时 ${a.postScore}）`))
+      .join('；');
+  }
+
+  if (!activeRx) return null;
+  const post = rangeScore(measures, activeRx.fromMeasure, activeRx.toMeasure);
+  if (post === null) return null; // 这遍没唱到那几小节，不算一次实验
+
+  const { attempt } = appendRxAttempt({
+    timestamp: new Date().toISOString(),
+    scoringVersion: SCORING_VERSION,
+    piece: model.title,
+    part: selectedPart,
+    rxId: activeRx.rxId,
+    issueKind: activeRx.issueKind,
+    fromMeasure: activeRx.fromMeasure,
+    toMeasure: activeRx.toMeasure,
+    guideLevel: takeGuideLevel,
+    baselineScore: activeRx.baselineScore,
+    postScore: post,
+  });
+  activeRx = null;
+  const sign = attempt.gain >= 0 ? '+' : '';
+  return attempt.effective
+    ? `这张处方有效：第 ${attempt.fromMeasure}–${attempt.toMeasure} 小节 ${attempt.baselineScore} → ${attempt.postScore} 分（${sign}${attempt.gain}）`
+    : `这张处方这次没练出效果：第 ${attempt.fromMeasure}–${attempt.toMeasure} 小节 ${attempt.baselineScore} → ${attempt.postScore} 分（${sign}${attempt.gain}）`;
+}
+
+function renderPrescriptions(list: Prescription[], attempts: RxAttempt[] = []): void {
   const box = $('prescriptions');
   box.innerHTML = '';
   if (list.length === 0) return;
@@ -438,7 +537,27 @@ function renderPrescriptions(list: Prescription[]): void {
       ? `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度 · 移低小三度）`
       : `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度）`;
     btn.addEventListener('click', () => startPrescription(rx));
-    card.append(title, reason, btn);
+    card.append(title, reason);
+    // 怎么练的三步（最后一步撤掉提示自检）
+    if (rx.steps && rx.steps.length > 0) {
+      const ol = document.createElement('ol');
+      ol.className = 'rx-steps';
+      for (const step of rx.steps) {
+        const li = document.createElement('li');
+        li.textContent = step;
+        ol.append(li);
+      }
+      card.append(ol);
+    }
+    card.append(btn);
+    // 疗效档案：这张处方过去在你身上管不管用（没数据就不说）
+    const note = describeStats(rxStats(attempts, rx.id, rx.issueKind, SCORING_VERSION));
+    if (note) {
+      const p = document.createElement('p');
+      p.className = 'rx-effect';
+      p.textContent = `📈 ${note}`;
+      card.append(p);
+    }
     if (rx.offlineHint) {
       const hint = document.createElement('p');
       hint.className = 'rx-offline';
@@ -470,6 +589,15 @@ function setTempoMultiplier(mult: number): void {
 }
 
 function startPrescription(rx: Prescription): void {
+  // 练前分：开这张处方的那一遍里，目标小节的平均分。练完拿同一批小节比。
+  const baseline = lastTake ? rangeScore(lastTake.summary.measures, rx.fromMeasure, rx.toMeasure) : null;
+  activeRx = baseline === null ? null : {
+    rxId: rx.id,
+    issueKind: rx.issueKind,
+    fromMeasure: rx.fromMeasure,
+    toMeasure: rx.toMeasure,
+    baselineScore: baseline,
+  };
   stop();
   showStep(1); // 处方练习也要看着谱子唱（循环区间会画在光标上）
   const range = measureRangeToBeats(rx.fromMeasure, rx.toMeasure);
@@ -540,6 +668,8 @@ async function loadScore(source: File | string, fromOmr = false, hints?: PartHin
   w.__demoTrack = () => demoTrack;
   w.__loadOmr = (url: string, hints?: PartHints) => loadScore(url, true, hints); // 模拟 OMR 导入路径
   w.__setFeatureFrames = (ff: FeatureFrame[]) => { takeFeatureFrames = ff; }; // 无麦环境验证节奏链
+  // 无麦环境验证复测/疗效链：真流程里 takeGuideLevel 由开麦时的档位决定
+  w.__setTakeGuide = (level: GuideLevel) => { takeGuideLevel = level; };
   w.__cursor = () => cursor;
 
   buildMeasureMap(model);
@@ -1689,6 +1819,12 @@ interface TakeSummary {
   deltaPct: number | null;
   passed: boolean;
   transposed: boolean;
+  /** 逐小节分：处方结算要拿目标小节的练前/练后分 */
+  measures: Record<string, number>;
+  /** 处方疗效结算结果（有效/无效/保持住了）；不是处方练习则 null */
+  rxOutcome: string | null;
+  /** 下一步建议：换哪档引导、隔几天复习 */
+  nextStep: string | null;
 }
 let lastTake: { frames: SessionFrame[]; summary: TakeSummary } | null = null;
 
@@ -1915,6 +2051,19 @@ function renderFeedbackPane(): void {
     chip.className = 'chip warn';
     chip.textContent = '移调过渡（不计入历史）';
     body.append(chip);
+  }
+  // 处方疗效结算 + 下一步（引导渐撤/复习间隔）——练完到底有没有用、接下来怎么练
+  if (s.rxOutcome) {
+    const p = document.createElement('p');
+    p.className = 'rx-effect';
+    p.textContent = `📈 ${s.rxOutcome}`;
+    body.append(p);
+  }
+  if (s.nextStep) {
+    const p = document.createElement('p');
+    p.className = 'rx-next';
+    p.textContent = `🎯 ${s.nextStep}`;
+    body.append(p);
   }
   wide.append(body);
   grid.append(wide);

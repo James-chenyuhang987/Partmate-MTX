@@ -744,6 +744,24 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   font-size: 0.81rem;
   color: var(--warning) !important;
 }
+/* 怎么练的三步 */
+.rx-steps {
+  margin: 0 0 0.8rem;
+  padding-left: 1.25rem;
+  color: var(--muted-fg);
+  font-size: 0.81rem;
+  line-height: 1.7;
+}
+.rx-steps li { margin: 0.15rem 0; }
+/* 疗效档案 / 下一步建议 */
+.rx-effect, .rx-next {
+  margin: 0.6rem 0 0 !important;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.81rem;
+}
+.rx-effect { color: var(--green) !important; }
+.rx-next { color: var(--brass) !important; }
 
 /* ── 复测清单 ── */
 .retest-head { display: flex; align-items: center; gap: 1.3rem; flex-wrap: wrap; margin-bottom: 1.1rem; }

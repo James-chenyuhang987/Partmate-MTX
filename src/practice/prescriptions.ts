@@ -12,6 +12,13 @@ import { SCORING } from '../scoring/dictionary';
 
 export type GuideLevel = 'full' | 'weak' | 'none';
 
+/**
+ * 同一问题有多个练法时挑一个。规则给出安全候选（数组第一个是保守默认），
+ * 由调用方按疗效档案决定最终用哪个——判分与候选生成仍然是纯规则，
+ * 个性化只作用在"选哪个练法"这一步。
+ */
+export type RxPicker = (options: Prescription[]) => Prescription;
+
 export interface TakeData {
   entries: EntryResult[];
   biasSpans: BiasSpan[];
@@ -20,11 +27,26 @@ export interface TakeData {
   rhythmIssues?: RhythmIssue[];
   within50Pct: number;
   worstMeasure: number | null;
+  /** 疗效档案挑练法；不传就用保守默认 */
+  rxPicker?: RxPicker;
 }
 
+/** 处方稳定 id：疗效归档用它，改标题不影响历史 */
+export type RxId =
+  | 'entry_prep' | 'count_in_entry' | 'counter_part' | 'fatigue_relief'
+  | 'steady_pulse' | 'duration_hold' | 'slow_loop';
+
+/** 触发处方的问题类型：疗效统计按「这类问题 × 这个练法」聚合 */
+export type IssueKind =
+  | 'entry' | 'bias' | 'fatigue' | 'rushing' | 'dragging' | 'duration_short' | 'pitch';
+
 export interface Prescription {
+  id: RxId;
+  issueKind: IssueKind;
   title: string;
   reason: string;
+  /** 怎么练的三步（最后一步撤掉提示自检）——照 part-mate-flow 的 steps 结构 */
+  steps?: string[];
   fromMeasure: number;
   toMeasure: number;
   tempoMultiplier: number;
@@ -49,31 +71,72 @@ export function retestPassed(within50Pct: number): boolean {
   return within50Pct >= RETEST_PASS_PCT;
 }
 
+/**
+ * 进入问题的两个练法。默认走"降速预备"（保守、给引导多），
+ * 但若疗效档案说"数拍进入"在这个人身上更管用，就用它。
+ */
+function pickEntryRx(measure: number, kinds: string, picker?: RxPicker): Prescription {
+  const options: Prescription[] = [
+    {
+      id: 'entry_prep',
+      issueKind: 'entry',
+      title: '进入预备练习',
+      reason: `第 ${measure} 小节进入${kinds}——提前一小节起，数好拍再进`,
+      steps: [
+        `降速到 80%，从第 ${Math.max(1, measure - 1)} 小节起唱，跟着引导进`,
+        '把注意力放在进入前那一拍：先把气准备好，别等到该出声才吸',
+        '最后一遍不看谱，只靠数拍进——这才算记住了',
+      ],
+      fromMeasure: Math.max(1, measure - 1),
+      toMeasure: measure,
+      tempoMultiplier: 0.8,
+      guideLevel: 'full',
+    },
+    {
+      id: 'count_in_entry',
+      issueKind: 'entry',
+      title: '数拍进入练习',
+      reason: `第 ${measure} 小节进入${kinds}——原速下把"等待"变成主动数拍`,
+      steps: [
+        '休止处出声数拍，数到进入那一拍立刻起唱',
+        '改成心里默数，保持同样的准确度',
+        '原速走一遍完整乐句，确认不再抢或拖',
+      ],
+      fromMeasure: Math.max(1, measure - 1),
+      toMeasure: measure,
+      tempoMultiplier: 1.0,
+      guideLevel: 'weak',
+    },
+  ];
+  return picker ? picker(options) : options[0];
+}
+
 export function buildPrescriptions(take: TakeData): Prescription[] {
   const out: Prescription[] = [];
 
-  // R1 进入（最高优先级）：按小节聚合，前一小节起循环，降速，全引导
+  // R1 进入（最高优先级）：按小节聚合。同一个进入问题有两个练法（降速预备 /
+  // 原速数拍），选哪个交给疗效档案——这是"个性化"真正落地的地方。
   const entryProblems = take.entries.filter((e) => e.verdict !== 'ok');
   const entryMeasures = [...new Set(entryProblems.map((e) => e.note.measure))].sort((a, b) => a - b);
   for (const m of entryMeasures) {
     const kinds = [...new Set(
       entryProblems.filter((e) => e.note.measure === m).map((e) => VERDICT_CN[e.verdict]),
     )].join('、');
-    out.push({
-      title: '进入预备练习',
-      reason: `第 ${m} 小节进入${kinds}——提前一小节起，数好拍再进`,
-      fromMeasure: Math.max(1, m - 1),
-      toMeasure: m,
-      tempoMultiplier: 0.8,
-      guideLevel: 'full',
-    });
+    out.push(pickEntryRx(m, kinds, take.rxPicker));
   }
 
   // R2 归因：被带跑段做对抗练习（弱引导 + 调高干扰声部）
   for (const s of take.biasSpans) {
     out.push({
+      id: 'counter_part',
+      issueKind: 'bias',
       title: '对抗练习',
       reason: `第 ${s.fromMeasure}${s.toMeasure !== s.fromMeasure ? `–${s.toMeasure}` : ''} 小节被 ${s.part} 带跑——弱引导下顶住干扰声部`,
+      steps: [
+        `把 ${s.part} 调大、自己声部的引导压低，先听清两条线的区别`,
+        `刻意去听 ${s.part}，但不要跟着它走——听得见又不被带走才是声部独立`,
+        '最后一遍完全靠自己带住旋律',
+      ],
       fromMeasure: s.fromMeasure,
       toMeasure: s.toMeasure,
       tempoMultiplier: 0.9,
@@ -86,6 +149,8 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
   // 并提示线下请教发声方法——气息问题系统练不会，只能当面学
   for (const f of take.fatigueSpans) {
     out.push({
+      id: 'fatigue_relief',
+      issueKind: 'fatigue',
       title: '音区疲劳缓解',
       reason: `第 ${f.fromMeasure}${f.toMeasure !== f.fromMeasure ? `–${f.toMeasure}` : ''} 小节后半句一路沉了 ${f.dropCents} 音分——是气息撑不住，不是听不准`,
       fromMeasure: f.fromMeasure,
@@ -106,8 +171,15 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
     if (out.some((p) => iss.measure! <= p.toMeasure && to >= p.fromMeasure)) continue;
     if (iss.type === 'rushing' || iss.type === 'dragging') {
       out.push({
+        id: 'steady_pulse',
+        issueKind: iss.type,
         title: '稳拍专项练习',
         reason: `${iss.message}——降速循环建立稳定内拍，唱稳再逐级提回原速`,
+        steps: [
+          '降到 75% 走一遍，注意每一拍都踩在引导音上，别抢也别等',
+          '把手放在腿上跟着拍点轻点，让身体记住这个速度',
+          '逐级提到 85%、原速，每一档都要能稳住才往上加',
+        ],
         fromMeasure: iss.measure,
         toMeasure: to,
         tempoMultiplier: 0.75,
@@ -115,8 +187,15 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
       });
     } else if (iss.type === 'duration_short') {
       out.push({
+        id: 'duration_hold',
+        issueKind: 'duration_short',
         title: '时值保持练习',
         reason: `${iss.message}——起音后撑住，到目标拍点再收音`,
+        steps: [
+          '单独把这个长音唱满，数够全部拍数再收',
+          '加渐强渐弱，确认音高不随音量往下掉',
+          '放回乐句里唱，收音时在心里数最后半拍',
+        ],
         fromMeasure: Math.max(1, iss.measure - 1),
         toMeasure: iss.measure,
         tempoMultiplier: 0.8,
@@ -132,8 +211,15 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
     && !out.some((p) => take.worstMeasure! >= p.fromMeasure && take.worstMeasure! <= p.toMeasure)
   ) {
     out.push({
+      id: 'slow_loop',
+      issueKind: 'pitch',
       title: '降速巩固',
       reason: `第 ${take.worstMeasure} 小节音准最薄弱——降速循环，唱稳再提速`,
+      steps: [
+        '70% 速度跟着引导音唱，先把正确的音高印在耳朵里',
+        '第二遍把自己的音量放小一点，专注听准而不是唱响',
+        '最后一遍试着不看谱，凭听觉把音找准',
+      ],
       fromMeasure: take.worstMeasure,
       toMeasure: take.worstMeasure,
       tempoMultiplier: 0.7,

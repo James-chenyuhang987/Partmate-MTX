@@ -98,6 +98,31 @@ export const SCORING = {
     loopRepeats: 1,
   },
 
+  /**
+   * 训练进度策略（移植自 part-mate-flow 的 review/effectiveness 思路）。
+   *
+   * 这些是**教学策略参数**，不是判分口径：它们决定"下一步怎么练、什么时候再练、
+   * 哪种练法对你更有效"，一个数都不参与算分。所以改这里不升 SCORING_VERSION，
+   * 历史成绩的可比性不受影响。
+   */
+  progression: {
+    /** 练后比练前高这么多分才算"明显改善"（低于此视为没练出效果） */
+    effectiveGain: 5,
+    /** 疗效置信收缩：样本量 n 的权重 = n/(n+k)，防"1 次 +18"压过"8 次 +12" */
+    shrinkK: 3,
+    /** 掌握度更新（指数加权）：新一遍占的权重 */
+    masteryNewWeight: 0.4,
+    /** 引导降档线：掌握度到这里才从全引导降到弱引导 / 从弱引导撤到无引导 */
+    fullToWeakMastery: 70,
+    weakToNoneMastery: 82,
+    /** 复习间隔（天）：掌握度越低越快复习；无引导连续通过才拉长 */
+    reviewDays: { veryWeak: 1, weak: 2, fair: 4, passed: 7, stable: 14 },
+    /** 连续通过几次无引导复测才算稳定（拉到最长间隔） */
+    stableRetests: 3,
+    /** 保持率判定：无引导复测比练后掉不超过这么多分，算"保持住了" */
+    retentionDropTolerance: 5,
+  },
+
   /** 小节分（喂热力图/历史）：参与统计的帧最低置信度 */
   measureScore: {
     minConf: 0.55,
