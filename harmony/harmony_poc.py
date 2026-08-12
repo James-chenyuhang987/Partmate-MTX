@@ -663,7 +663,7 @@ def main():
 
     if not args.dry:
         ir = plate_ir(SR, decay=1.1)
-        wet = np.stack([np.convolve(bus[:, c], ir)[:len(bus)] for c in range(2)], 1)
+        wet = np.stack([sps.fftconvolve(bus[:, c], ir)[:len(bus)] for c in range(2)], 1)
         bus = bus + 0.16 * wet.astype(np.float32)   # 0.30 太湿, 辅音尾巴全糊
 
     sf.write(os.path.join(args.out, 'BGV_bus.wav'), bus, SR)

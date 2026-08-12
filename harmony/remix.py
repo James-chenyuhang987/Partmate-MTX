@@ -63,7 +63,7 @@ for i, p in enumerate(stems):
     bus += pan_stereo(bgv_chain(x, SR, gain_db=-4.5), pans[i % len(pans)])
 
 ir = plate_ir(SR, decay=1.1)
-wet = np.stack([np.convolve(bus[:, c], ir)[:len(bus)] for c in range(2)], 1)
+wet = np.stack([sps.fftconvolve(bus[:, c], ir)[:len(bus)] for c in range(2)], 1)
 bus = bus + 0.16 * wet.astype(np.float32)
 sf.write(os.path.join(out_dir, 'BGV_bus.wav'), bus, SR)
 
