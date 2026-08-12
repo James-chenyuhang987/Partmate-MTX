@@ -776,22 +776,45 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .full-btn { width: 100%; margin-top: 0.9rem; padding: 0.72rem; font-size: 0.95rem; }
 
 /* ── 练习报告 ── */
-.report-card { text-align: center; }
-.report-trophy { font-size: 2.2rem; }
-.report-card h2 { display: block; margin: 0.4rem 0 0.3rem; font-size: 1.15rem; letter-spacing: 0.06em; }
-.report-card h2::after { content: none; }
-.report-card .rp-lead { margin: 0 0 1.1rem; font-size: 0.84rem; color: var(--muted-fg); }
-.report-score {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.5rem 1.3rem;
-  border-radius: 999px;
-  background: var(--brass-lite);
+/* ── 练习报告（照 part-mate-flow 的排版：窄栏 + 眉标大标题 + 统计卡 + 柱状图）── */
+.report-card { max-width: 720px; margin: 0 auto; padding: 1.6rem 1.7rem 1.5rem; }
+.rp-kicker {
+  margin: 0; font-size: 0.68rem; letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--muted-fg); font-weight: 600;
 }
-.report-score b { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 2rem; color: var(--brass-deep); }
-.report-score span { font-size: 0.84rem; color: var(--muted-fg); }
-.report-card .rp-delta { margin: 1.1rem 0 0; font-size: 0.84rem; color: var(--muted-fg); line-height: 1.8; }
+.rp-title { display: block; margin: 0.45rem 0 0; font-size: 1.5rem; letter-spacing: 0.02em; font-weight: 700; }
+.rp-title::after { content: none; }
+.rp-title span { color: var(--muted-fg); font-size: 1rem; font-weight: 500; }
+.report-card .rp-lead { margin: 0.9rem 0 0; font-size: 0.87rem; line-height: 1.85; color: var(--muted-fg); }
+
+.rp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.75rem; margin-top: 1.5rem; }
+.rp-stat { padding: 1.05rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card-2); }
+.rp-stat-label { font-size: 0.73rem; font-weight: 600; letter-spacing: 0.06em; }
+.rp-stat-value {
+  margin-top: 0.35rem; font-family: var(--font-data); font-variant-numeric: tabular-nums;
+  font-size: 1.9rem; font-weight: 700; line-height: 1.1;
+}
+.rp-stat-absent { margin: 0.3rem 0 0; font-size: 0.68rem; color: var(--muted-fg); }
+
+.rp-chips { margin-top: 1.1rem; }
+.rp-panel { margin-top: 1.3rem; padding: 1.1rem 1.2rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card-2); }
+.rp-panel.accent { border-color: rgba(245, 158, 11, 0.3); background: var(--brass-lite); }
+.rp-panel h3 { margin: 0 0 0.9rem; font-size: 0.86rem; font-weight: 600; letter-spacing: 0.04em; }
+.rp-panel.accent h3 { color: var(--brass-deep); }
+.rp-panel p { margin: 0; font-size: 0.83rem; line-height: 1.8; color: var(--muted-fg); }
+.rp-foot { margin-top: 0.8rem !important; font-size: 0.76rem !important; }
+
+/* 逐小节柱状图：纯 DOM，不引图表库 */
+/* 少小节的曲子别让柱子摊成色块：限宽 + 居中 */
+.rp-bars { display: flex; align-items: flex-end; justify-content: center; gap: 4px; height: 132px; }
+.rp-bar { position: relative; flex: 1 1 0; min-width: 7px; max-width: 44px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.rp-bar i { display: block; width: 100%; border-radius: 3px 3px 0 0; transition: height 0.3s ease; }
+.rp-bar span { margin-top: 0.3rem; text-align: center; font-size: 0.6rem; color: var(--muted-fg); font-family: var(--font-data); }
+.rp-next {
+  margin: 1.3rem 0 0; padding-top: 0.9rem; border-top: 1px dashed var(--border);
+  font-size: 0.83rem; line-height: 1.8; color: var(--brass-deep);
+}
+
 .up { color: var(--green); font-weight: 600; }
 .down { color: var(--vermilion); font-weight: 600; }
 

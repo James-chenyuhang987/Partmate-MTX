@@ -18,7 +18,7 @@ import {
 } from './practice/rx-attempts';
 import { describeNextStep, masteryFor, rangeScore } from './practice/progression';
 import { endTour, startTour } from './ui/tour';
-import { countWrong, withInterference } from './practice/interference';
+import { countWrong, withInterference, type InterferenceNote } from './practice/interference';
 import { MouthCoach, type MouthState } from './ui/mouth-coach';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
@@ -375,6 +375,9 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
       measures: measuresObj,
       rxOutcome,
       nextStep,
+      interferenceWrongMeasures: [...new Set(
+        (takeInterference ?? []).filter((n) => (n as InterferenceNote).wrong).map((n) => n.measure),
+      )].sort((a, b) => a - b),
     },
   };
 
@@ -1908,6 +1911,8 @@ interface TakeSummary {
   measures: Record<string, number>;
   /** 处方疗效结算结果（有效/无效/保持住了）；不是处方练习则 null */
   rxOutcome: string | null;
+  /** 本遍干扰声部故意唱错的小节（练完才揭晓，练的时候不能提前告诉） */
+  interferenceWrongMeasures: number[];
   /** 下一步建议：换哪档引导、隔几天复习 */
   nextStep: string | null;
 }
@@ -2266,55 +2271,153 @@ function renderRetestPane(): void {
 }
 
 // ── 第 5 步：练习报告 ─────────────────────────────────────────────────────────
+/** 报告页的统计卡（照 part-mate-flow 的 StatCard：色调标签 + 大数字 + 缺席说明）。 */
+function reportStat(label: string, value: number | null, tint: string, absent = '本次未检出'): HTMLElement {
+  const card = document.createElement('div');
+  card.className = 'rp-stat';
+  const head = document.createElement('div');
+  head.className = 'rp-stat-label';
+  head.style.color = tint;
+  head.textContent = label;
+  const num = document.createElement('div');
+  num.className = 'rp-stat-value';
+  num.textContent = value === null ? '—' : `${Math.round(value)}%`;
+  if (value !== null) num.style.color = scoreColor(value);
+  card.append(head, num);
+  if (value === null) {
+    const note = document.createElement('p');
+    note.className = 'rp-stat-absent';
+    note.textContent = absent;
+    card.append(note);
+  }
+  return card;
+}
+
+/** 逐小节命中率柱状图（纯 DOM，不引图表库；配色按 70/40 分档，与热力图同口径）。 */
+function measureBars(measures: Record<string, number>): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-bars';
+  const entries = Object.entries(measures)
+    .map(([m, v]) => [Number(m), v] as const)
+    .filter(([m, v]) => Number.isFinite(m) && Number.isFinite(v))
+    .sort((a, b) => a[0] - b[0]);
+  for (const [measure, score] of entries) {
+    const col = document.createElement('div');
+    col.className = 'rp-bar';
+    col.title = `第 ${measure} 小节：${score}%`;
+    const fill = document.createElement('i');
+    fill.style.height = `${Math.max(2, score)}%`;
+    fill.style.background = score >= 70 ? 'var(--green)' : score >= 40 ? 'var(--brass)' : 'var(--vermilion)';
+    const tick = document.createElement('span');
+    tick.textContent = String(measure);
+    col.append(fill, tick);
+    wrap.append(col);
+  }
+  return wrap;
+}
+
 function renderReportPane(): void {
   const box = $('report-head');
   box.innerHTML = '';
   const s = lastTake?.summary ?? null;
 
-  const trophy = document.createElement('div');
-  trophy.className = 'report-trophy';
-  trophy.textContent = s === null ? '🎼' : s.passed ? '🏆' : '🎯';
+  // 眉标 + 大标题（他那版的排版：小字号大写眉标压在标题上方）
+  const kicker = document.createElement('p');
+  kicker.className = 'rp-kicker';
+  kicker.textContent = '练习评估报告';
   const h2 = document.createElement('h2');
-  h2.textContent = '练习报告';
-  const lead = document.createElement('p');
-  lead.className = 'rp-lead';
-  box.append(trophy, h2, lead);
+  h2.className = 'rp-title';
+  box.append(kicker, h2);
 
   if (s === null) {
-    lead.textContent = '还没有练习数据——回到「跟练」完成一遍，这里会出现本次成绩与历史对比。';
+    h2.textContent = '还没有练习数据';
+    const lead = document.createElement('p');
+    lead.className = 'rp-lead';
+    lead.textContent = '回到「跟练」完整唱一遍，这里会出现本次成绩、逐小节命中率与历史对比。';
+    box.append(lead);
     return;
   }
-  lead.textContent = `《${model?.title || '未命名'}》· ${selectedPart} 声部 · ${GUIDE_CN[s.guideLevel]}档`;
 
-  const score = document.createElement('div');
-  score.className = 'report-score';
-  const num = document.createElement('b');
-  num.textContent = s.within50Pct.toFixed(0);
-  num.style.color = scoreColor(s.within50Pct);
-  const unit = document.createElement('span');
-  unit.textContent = '音准命中 %';
-  score.append(num, unit);
-  box.append(score);
+  h2.append(`《${model?.title || '未命名'}》`);
+  const sub = document.createElement('span');
+  sub.textContent = ` · ${selectedPart} · ${GUIDE_CN[s.guideLevel]}档`;
+  h2.append(sub);
 
-  const delta = document.createElement('p');
-  delta.className = 'rp-delta';
-  if (s.deltaPct !== null) {
-    delta.append('较上次：');
-    const d = document.createElement('span');
-    d.className = s.deltaPct >= 0 ? 'up' : 'down';
-    d.textContent = `${s.deltaPct >= 0 ? '+' : ''}${s.deltaPct.toFixed(0)}%`;
-    delta.append(d, '　');
-  }
-  delta.append(`进入准确 ${s.entriesOk}/${s.entriesTotal}　漏唱 ${s.missed} 处`);
-  if (s.worstMeasure !== null) delta.append(`　最薄弱：第 ${s.worstMeasure} 小节`);
+  // 三张统计卡：音准 / 起唱准时率 / 节奏（没检出就诚实留白）
+  const entryPct = s.entriesTotal > 0 ? (s.entriesOk / s.entriesTotal) * 100 : null;
+  const grid = document.createElement('div');
+  grid.className = 'rp-stats';
+  grid.append(
+    reportStat('音准命中', s.within50Pct, 'var(--accent)'),
+    reportStat('起唱准时率', entryPct, 'var(--brass-deep)', '本次没有休止后进入点'),
+    reportStat('节奏', s.rhythm?.rhythmScore ?? null, 'var(--green)', '起音检测证据不足'),
+  );
+  box.append(grid);
+
+  // 复测结论 / 与上次的差
+  const chips = document.createElement('div');
+  chips.className = 'rp-chips';
   if (s.guideLevel === 'none') {
-    delta.append(document.createElement('br'));
     const v = document.createElement('span');
-    v.className = s.passed ? 'up' : 'down';
-    v.textContent = s.passed ? '无引导复测已通过 ✅' : '无引导复测未通过 ❌';
-    delta.append(v);
+    v.className = `chip ${s.passed ? 'good' : 'bad'}`;
+    v.textContent = s.passed ? '无引导复测已通过' : `无引导复测未通过（通过线 ${RETEST_PASS_PCT}%）`;
+    chips.append(v);
   }
-  box.append(delta);
+  if (s.deltaPct !== null) {
+    const d = document.createElement('span');
+    d.className = `chip ${s.deltaPct >= 0 ? 'good' : 'bad'}`;
+    d.textContent = `较上次 ${s.deltaPct >= 0 ? '+' : ''}${s.deltaPct.toFixed(0)}%`;
+    chips.append(d);
+  }
+  if (s.missed > 0) {
+    const m = document.createElement('span');
+    m.className = 'chip warn';
+    m.textContent = `漏唱 ${s.missed} 处`;
+    chips.append(m);
+  }
+  if (chips.childElementCount > 0) box.append(chips);
+
+  // 逐小节命中率
+  const measured = Object.keys(s.measures).length > 0;
+  if (measured) {
+    const panel = document.createElement('div');
+    panel.className = 'rp-panel';
+    const h3 = document.createElement('h3');
+    h3.textContent = '各小节音准命中率';
+    panel.append(h3, measureBars(s.measures));
+    const weak = Object.entries(s.measures)
+      .filter(([, v]) => v < 70)
+      .map(([m]) => Number(m))
+      .sort((a, b) => a - b);
+    const foot = document.createElement('p');
+    foot.className = 'rp-foot';
+    foot.textContent = weak.length > 0
+      ? `建议重点回练：${weak.map((m) => `第${m}小节`).join('、')}`
+      : '这一遍没有明显薄弱的小节。';
+    panel.append(foot);
+    box.append(panel);
+  }
+
+  // 干扰声部揭晓：练的时候不能提前说，练完必须说——否则不知道自己是不是被带跑了
+  if (s.interferenceWrongMeasures.length > 0) {
+    const panel = document.createElement('div');
+    panel.className = 'rp-panel accent';
+    const h3 = document.createElement('h3');
+    h3.textContent = '⚡ 干扰声部揭晓';
+    const p = document.createElement('p');
+    p.textContent = `本次干扰声部在 ${s.interferenceWrongMeasures.map((m) => `第${m}小节`).join('、')} 故意唱错了音。`
+      + '对照上面的逐小节命中率看看——那几小节你是顶住了，还是跟着它跑了？';
+    panel.append(h3, p);
+    box.append(panel);
+  }
+
+  // 下一步（引导渐撤 + 复习间隔）
+  if (s.nextStep) {
+    const p = document.createElement('p');
+    p.className = 'rp-next';
+    p.textContent = `🎯 ${s.nextStep}`;
+    box.append(p);
+  }
 }
 
 showStep(1);
