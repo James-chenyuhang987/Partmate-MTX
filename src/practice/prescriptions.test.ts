@@ -128,6 +128,72 @@ describe('节奏处方路由（优化方案 §6–9/§16）', () => {
   });
 });
 
+describe('音准形态处方（同样是唱不准，成因不同 → 练法不同）', () => {
+  const base = { entries: [], biasSpans: [], fatigueSpans: [], within50Pct: 95, worstMeasure: null };
+  const pat = (over: Partial<Parameters<typeof buildPrescriptions>[0]['pitchPatterns'] & object> = {}) => ({
+    systematicCents: 0, consistency: 0, leapMissMeasures: [], wobbleMeasures: [], judgedNotes: 10, ...over,
+  });
+
+  it('整句一致偏低 → 音高锚点校准（不是降速）', () => {
+    const rx = buildPrescriptions({ ...base, pitchPatterns: pat({ systematicCents: -45, consistency: 0.9 }) });
+    expect(rx[0]).toMatchObject({ id: 'pitch_anchor', issueKind: 'offset' });
+    expect(rx[0].reason).toContain('偏低');
+    expect(rx[0].reason).toContain('45');
+  });
+
+  it('偏差接近一个半音时额外提示确认声部与八度', () => {
+    const rx = buildPrescriptions({ ...base, pitchPatterns: pat({ systematicCents: -95, consistency: 0.9 }) });
+    expect(rx[0].offlineHint).toContain('八度');
+  });
+
+  it('偏得小或方向不一致 → 不开锚点处方', () => {
+    expect(buildPrescriptions({ ...base, pitchPatterns: pat({ systematicCents: -10, consistency: 0.9 }) })).toEqual([]);
+    expect(buildPrescriptions({ ...base, pitchPatterns: pat({ systematicCents: -45, consistency: 0.4 }) })).toEqual([]);
+  });
+
+  it('大跳没跳准 → 音程锚点练习，从前一小节起', () => {
+    const rx = buildPrescriptions({ ...base, pitchPatterns: pat({ leapMissMeasures: [6] }) });
+    expect(rx[0]).toMatchObject({ id: 'interval_anchor', issueKind: 'leap', fromMeasure: 5, toMeasure: 6 });
+  });
+
+  it('长音晃 → 长音稳定练习（弱引导，练的是稳不是找）', () => {
+    const rx = buildPrescriptions({ ...base, pitchPatterns: pat({ wobbleMeasures: [4] }) });
+    expect(rx[0]).toMatchObject({ id: 'sustain_hold', issueKind: 'wobble', guideLevel: 'weak' });
+  });
+
+  it('三种形态一起出现时都开，但同一小节不重复开', () => {
+    const rx = buildPrescriptions({
+      ...base,
+      pitchPatterns: pat({ leapMissMeasures: [6], wobbleMeasures: [6, 9] }),
+    });
+    const ids = rx.map((p) => p.id);
+    expect(ids).toContain('interval_anchor'); // 第 6 小节归大跳
+    expect(rx.filter((p) => p.fromMeasure <= 6 && p.toMeasure >= 6)).toHaveLength(1); // 不双开
+    expect(ids).toContain('sustain_hold'); // 第 9 小节的晃仍然开
+  });
+
+  it('形态诊断优先于兜底的降速巩固（成因清楚就不要笼统练）', () => {
+    const rx = buildPrescriptions({
+      ...base, within50Pct: 50, worstMeasure: 4,
+      pitchPatterns: pat({ wobbleMeasures: [4] }),
+    });
+    expect(rx.map((p) => p.id)).toEqual(['sustain_hold']); // 第 4 小节已被覆盖，不再开 slow_loop
+  });
+
+  it('没有形态信息时仍然走兜底（老路径不能坏）', () => {
+    const rx = buildPrescriptions({ ...base, within50Pct: 50, worstMeasure: 7 });
+    expect(rx[0]).toMatchObject({ id: 'slow_loop', fromMeasure: 7 });
+  });
+
+  it('兜底音准有两个练法：疗效档案说先听后唱更管用就用它', () => {
+    const rx = buildPrescriptions({
+      ...base, within50Pct: 50, worstMeasure: 7,
+      rxPicker: (options) => options.find((o) => o.id === 'listen_echo') ?? options[0],
+    });
+    expect(rx[0]).toMatchObject({ id: 'listen_echo', title: '先听后唱' });
+  });
+});
+
 describe('retestPassed', () => {
   it('passes at 70%', () => {
     expect(retestPassed(70)).toBe(true);

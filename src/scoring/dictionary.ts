@@ -56,6 +56,32 @@ export const SCORING = {
     minFramesPerNote: 3,
   },
 
+  /**
+   * 音准问题的形态诊断（"怎么偏的"，决定开哪种练法）。
+   *
+   * 这些阈值影响**诊断与处方**，不影响任何分数——命中率、节奏分一个都不动，
+   * 所以不升 SCORING_VERSION，历史成绩照旧可比。
+   */
+  pitchPattern: {
+    /** 整体偏移达到这么多音分才算"系统性"（半个命中窗） */
+    systematicCents: 25,
+    /** 且至少这么高比例的音朝同一方向偏（否则是忽高忽低，不是整体偏） */
+    systematicConsistency: 0.7,
+    /** 跳进多少半音以上算"大跳"（四度及以上） */
+    leapSemitones: 5,
+    /** 大跳后偏差超过命中线就算没对准 */
+    leapMissCents: 50,
+    /** 长音晃动：时值至少这么多拍才算长音 */
+    wobbleMinBeats: 1,
+    /** 音符内部离散度达到这么多音分算晃 */
+    wobbleStdCents: 35,
+    /** 参与诊断的帧最低置信度 / 每个音最少帧数 */
+    minConf: 0.55,
+    minFramesPerNote: 3,
+    /** 可判的音少于这个数就不下结论 */
+    minNotesForDiagnosis: 4,
+  },
+
   /** 音区疲劳（高音区乐句后半段渐进偏低） */
   fatigue: {
     /** 后半段相对前半段的下沉量 > 40 音分 */

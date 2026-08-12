@@ -8,6 +8,7 @@ import type { EntryResult } from '../pitch/entry-tracker';
 import type { BiasSpan } from '../pitch/bias';
 import type { FatigueSpan } from '../pitch/fatigue';
 import type { RhythmIssue } from '../rhythm/rhythm-evaluator';
+import { hasSystematicOffset, type PitchPatterns } from '../pitch/pitch-patterns';
 import { SCORING } from '../scoring/dictionary';
 
 export type GuideLevel = 'full' | 'weak' | 'none';
@@ -25,6 +26,8 @@ export interface TakeData {
   fatigueSpans: FatigueSpan[];
   /** 节奏栈的问题清单（RhythmEvaluator.issues）；无节奏数据时省略 */
   rhythmIssues?: RhythmIssue[];
+  /** 音准问题的形态（整体偏 / 大跳失准 / 长音晃）——每遍都算得出，处方才不会单一 */
+  pitchPatterns?: PitchPatterns;
   within50Pct: number;
   worstMeasure: number | null;
   /** 疗效档案挑练法；不传就用保守默认 */
@@ -34,11 +37,13 @@ export interface TakeData {
 /** 处方稳定 id：疗效归档用它，改标题不影响历史 */
 export type RxId =
   | 'entry_prep' | 'count_in_entry' | 'counter_part' | 'fatigue_relief'
-  | 'steady_pulse' | 'duration_hold' | 'slow_loop';
+  | 'steady_pulse' | 'duration_hold' | 'slow_loop'
+  | 'pitch_anchor' | 'interval_anchor' | 'sustain_hold' | 'listen_echo';
 
 /** 触发处方的问题类型：疗效统计按「这类问题 × 这个练法」聚合 */
 export type IssueKind =
-  | 'entry' | 'bias' | 'fatigue' | 'rushing' | 'dragging' | 'duration_short' | 'pitch';
+  | 'entry' | 'bias' | 'fatigue' | 'rushing' | 'dragging' | 'duration_short' | 'pitch'
+  | 'offset' | 'leap' | 'wobble';
 
 export interface Prescription {
   id: RxId;
@@ -106,6 +111,61 @@ function pickEntryRx(measure: number, kinds: string, picker?: RxPicker): Prescri
       toMeasure: measure,
       tempoMultiplier: 1.0,
       guideLevel: 'weak',
+    },
+  ];
+  return picker ? picker(options) : options[0];
+}
+
+/**
+ * 把问题小节收成一个区间：先剔掉已被更高优先级处方覆盖的小节，剩下的取前 3 小节。
+ *
+ * 先剔除再收区间，顺序很重要：若第 6 小节已归大跳处方、第 9 小节还在晃，
+ * 直接以 6 为锚点会整段撞上去，把第 9 小节的问题一起丢掉（测试抓到过）。
+ */
+function spanOf(measures: number[], taken: Prescription[] = []): { from: number; to: number } | null {
+  const free = measures.filter((m) => !taken.some((p) => m >= p.fromMeasure && m <= p.toMeasure));
+  if (free.length === 0) return null;
+  const from = free[0];
+  const to = Math.min(free[free.length - 1], from + 2);
+  return { from, to };
+}
+
+const measureText = (s: { from: number; to: number }): string =>
+  (s.from === s.to ? `${s.from} 小节` : `${s.from}–${s.to} 小节`);
+
+
+/** 一般音准薄弱的两个练法：降速跟唱（保守默认）/ 先听后唱。 */
+function pickPitchRx(measure: number, picker?: RxPicker): Prescription {
+  const options: Prescription[] = [
+    {
+      id: 'slow_loop',
+      issueKind: 'pitch',
+      title: '降速巩固',
+      reason: `第 ${measure} 小节音准最薄弱——降速循环，唱稳再提速`,
+      steps: [
+        '70% 速度跟着引导音唱，先把正确的音高印在耳朵里',
+        '第二遍把自己的音量放小一点，专注听准而不是唱响',
+        '最后一遍试着不看谱，凭听觉把音找准',
+      ],
+      fromMeasure: measure,
+      toMeasure: measure,
+      tempoMultiplier: 0.7,
+      guideLevel: 'full',
+    },
+    {
+      id: 'listen_echo',
+      issueKind: 'pitch',
+      title: '先听后唱',
+      reason: `第 ${measure} 小节音准最薄弱——先只听不唱，把音记住再开口`,
+      steps: [
+        '第一遍只听引导音，不出声，手指跟着谱子走',
+        '第二遍在心里默唱，仍然不出声——脑子里先把音摆对',
+        '第三遍才真唱，唱完立刻和引导音对一遍差在哪',
+      ],
+      fromMeasure: measure,
+      toMeasure: measure,
+      tempoMultiplier: 0.9,
+      guideLevel: 'full',
     },
   ];
   return picker ? picker(options) : options[0];
@@ -204,27 +264,82 @@ export function buildPrescriptions(take: TakeData): Prescription[] {
     }
   }
 
-  // R3 音准：整体命中不达标时，降速循环最薄弱小节（已被前面处方覆盖则跳过）
+  // R2.8 音准的**形态**：同样是"唱不准"，成因不同、练法完全不同。
+  // 这三条只需要逐帧的实唱与参考音，每遍都算得出——所以处方不会再只剩降速巩固。
+  const pat = take.pitchPatterns;
+  if (pat) {
+    // ① 整句朝一个方向偏：参考音没建立起来，降速练不掉，要先把基准音钉住
+    if (hasSystematicOffset(pat) && pat.systematicCents !== null) {
+      const low = pat.systematicCents < 0;
+      const cents = Math.abs(pat.systematicCents);
+      out.push({
+        id: 'pitch_anchor',
+        issueKind: 'offset',
+        title: '音高锚点校准',
+        reason: `整段一致${low ? '偏低' : '偏高'}约 ${cents} 音分（${Math.round(pat.consistency * 100)}% 的音同方向）——`
+          + '这不是听不准某个音，是基准音没建立起来',
+        steps: [
+          '先只听不唱：把引导音的第一个长音听三遍，记住这个高度',
+          `跟着引导音唱同一个长音，注意自己习惯性${low ? '往下够' : '往上顶'}——刻意反方向修一点`,
+          '再唱整句，中途如果飘了，回到那个长音重新对一次',
+        ],
+        fromMeasure: 1,
+        toMeasure: Math.max(1, take.worstMeasure ?? 1),
+        tempoMultiplier: 0.85,
+        guideLevel: 'full',
+        offlineHint: cents >= 80 ? '偏差接近一个半音，也请确认自己选的声部与八度是否正确' : undefined,
+      });
+    }
+    // ② 只在大跳处偏：音程感问题，降速没用，要拆骨干音。
+    // 一种形态只开一张卡：连着好几个小节都跳不准时合成一个区间，别刷同名处方
+    const leap = spanOf(pat.leapMissMeasures, out);
+    if (leap) {
+      const m = leap.from;
+      out.push({
+        id: 'interval_anchor',
+        issueKind: 'leap',
+        title: '音程锚点练习',
+        reason: `第 ${measureText(leap)}有大跳（四度以上）没跳准——平稳的地方唱得住，一跳就偏`,
+        steps: [
+          '只唱跳进的两个音：低音 → 高音，慢速反复四遍，把这个距离唱熟',
+          '中间加一个过渡音把跳进填成级进，唱两遍，再去掉过渡音直接跳',
+          '放回乐句里唱，起跳前先在心里想好目标音的高度',
+        ],
+        fromMeasure: Math.max(1, m - 1),
+        toMeasure: leap.to,
+        tempoMultiplier: 0.8,
+        guideLevel: 'full',
+      });
+    }
+    // ③ 长音晃：支撑问题，练的是"稳住"，不是"找准"
+    const wob = spanOf(pat.wobbleMeasures, out);
+    if (wob) {
+      out.push({
+        id: 'sustain_hold',
+        issueKind: 'wobble',
+        title: '长音稳定练习',
+        reason: `第 ${measureText(wob)}的长音音高晃动明显——起音是对的，但保持不住`,
+        steps: [
+          '单独把这个长音唱满，眼睛盯住实时音高点，让它停在中线上不上下跑',
+          '同一个音做渐强渐弱，确认音高不随音量变化——这一步最能暴露支撑问题',
+          '放回乐句里唱，长音后半段格外注意别松',
+        ],
+        fromMeasure: wob.from,
+        toMeasure: wob.to,
+        tempoMultiplier: 0.9,
+        guideLevel: 'weak',
+      });
+    }
+  }
+
+  // R3 音准兜底：整体命中不达标时练最薄弱小节（已被前面处方覆盖则跳过）。
+  // 两个练法：降速跟唱 / 先听后唱——同样的诊断也能出不同练法，由疗效档案挑
   if (
     take.worstMeasure !== null
     && take.within50Pct < PITCH_RX_BELOW_PCT
     && !out.some((p) => take.worstMeasure! >= p.fromMeasure && take.worstMeasure! <= p.toMeasure)
   ) {
-    out.push({
-      id: 'slow_loop',
-      issueKind: 'pitch',
-      title: '降速巩固',
-      reason: `第 ${take.worstMeasure} 小节音准最薄弱——降速循环，唱稳再提速`,
-      steps: [
-        '70% 速度跟着引导音唱，先把正确的音高印在耳朵里',
-        '第二遍把自己的音量放小一点，专注听准而不是唱响',
-        '最后一遍试着不看谱，凭听觉把音找准',
-      ],
-      fromMeasure: take.worstMeasure,
-      toMeasure: take.worstMeasure,
-      tempoMultiplier: 0.7,
-      guideLevel: 'full',
-    });
+    out.push(pickPitchRx(take.worstMeasure, take.rxPicker));
   }
 
   return out.slice(0, MAX_PRESCRIPTIONS);

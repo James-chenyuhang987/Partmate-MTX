@@ -45,6 +45,7 @@ import { clickTone, loadCalibLatencyMs, runClapCalibration } from './pitch/calib
 import { EntryTracker, type EntryResult } from './pitch/entry-tracker';
 import { analyzeBias } from './pitch/bias';
 import { detectFatigue } from './pitch/fatigue';
+import { analyzePitchPatterns } from './pitch/pitch-patterns';
 import { assessTakeEvidence, type EvidenceAssessment } from './pitch/evidence';
 import { FeatureExtractor } from './rhythm/feature-extractor';
 import { matchOnsets, type FeatureFrame } from './rhythm/onset-detector';
@@ -327,11 +328,14 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
   // 音区疲劳（提案第三条诊断规则）：高音区乐句后半段渐进偏低
   const fatigueSpans = detectFatigue(frames, sungNotes());
   const attempts = loadRxAttempts();
+  // 音准问题的形态（整体偏 / 大跳失准 / 长音晃）：每遍都算得出，处方才不会只剩降速
+  const pitchPatterns = analyzePitchPatterns(frames, sungNotes());
   const rx = buildPrescriptions({
     entries,
     biasSpans,
     fatigueSpans,
     rhythmIssues: rhythm?.issues,
+    pitchPatterns,
     within50Pct: stats.within50Pct,
     worstMeasure: stats.worstMeasure,
     // 同一问题有多个练法时，按这个人的疗效档案挑（没数据就用规则给的第一个）
