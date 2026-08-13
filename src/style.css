@@ -1073,16 +1073,47 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 
 /* ── 窄屏 ── */
 @media (max-width: 720px) {
+  /* ── 手机适配 ─────────────────────────────────────────────────────────
+     两条最要紧的：
+     1) 输入控件字号必须 ≥16px——iOS Safari 在字号更小的输入框上聚焦会
+        自动放大整个页面，一放大就再也回不去原位，跟唱时最恼人
+     2) 主要控件触控高度给到 44px（苹果的最小触控尺寸），原来只有 36px */
+  button, select, input[type="text"], input[type="number"], .pill, .scan-label {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  button.mini, .rx-modes button, .ghost-btn, #mouth-collapse, #mouth-toggle {
+    min-height: 36px; /* 次要按钮不用那么大，但仍比原来好点 */
+    font-size: 14px;
+  }
+  button.round { min-width: 44px; }
+  /* 行内的小标签文字不跟着放大 */
+  .row > label { font-size: 0.86rem; }
+
   .hero { padding: 1rem 1.1rem 2rem; }
   .practice-main { padding: 0.9rem 0.7rem 5.5rem; }
   .card { padding: 0.9rem 0.95rem; }
   .step span { font-size: 0.6rem; }
   .step i { width: 29px; height: 29px; font-size: 0.75rem; }
   .stepper { padding: 0 0.5rem 0.6rem; }
-  .side-nav { width: 56px; }
-  .side-nav button span, .side-brand-text { display: none; }
-  .side-nav button { justify-content: center; padding: 0.6rem 0; }
-  .side-brand { justify-content: center; padding: 0.8rem 0; }
+  /* 指挥端：侧栏只有一个入口，在手机上竖着占 56px 不值——折成顶部横条，
+     主区拿到全宽（热力图本来就要横滚，宽一点少滚一点） */
+  #view-conductor { flex-direction: column; }
+  .side-nav {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.6rem;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .side-brand { padding: 0; border-bottom: none; }
+  .side-brand-text { display: none; }
+  .side-links { display: flex; flex-direction: row; gap: 0.4rem; margin: 0; flex: 1; }
+  .side-nav button { justify-content: center; min-height: 40px; padding: 0.4rem 0.7rem; }
+  .side-nav button span { display: none; }
+  .side-foot { margin: 0; }
   .cond-main { padding: 1.1rem 0.9rem 2rem; }
   .ab-step { display: none; }
   .action-bar { width: calc(100vw - 24px); padding-left: 0.6rem; }
@@ -1204,7 +1235,10 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 @media (max-width: 720px) {
   /* 手机上谱面本来就窄，没有空档可让——回到角落，且避开行动栏与新手指南 */
   #mouth-panel.floating { left: auto; right: 0.6rem; top: 4.5rem; bottom: auto; width: 42vw; }
-  #score.with-cam { padding-right: 0; }
+  #score.with-cam { width: 100%; }
+  /* 多轨行在 320px 里挤不下四列——标签一行，M/S 与推子一行 */
+  .hm-track { grid-template-columns: auto auto 1fr; row-gap: 0.35rem; }
+  .hm-track b { grid-column: 1 / -1; }
 }
 .ghost-btn {
   padding: 0.3rem 0.7rem; border-radius: var(--pill); cursor: pointer;
@@ -1295,6 +1329,23 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 @media (max-width: 720px) {
   /* 手机上行动栏在底部，指南按钮上移免得叠在一起 */
   #tour-btn { bottom: 4.6rem; right: 0.9rem; padding: 0.5rem 0.8rem; font-size: 0.74rem; }
+}
+
+/* 手机上的收尾覆盖：这些选择器在文件后面另有规则，只能放在最后才压得住 */
+@media (max-width: 720px) {
+  .scan-label { font-size: 15px; }
+  /* 顶栏：「返回」被压成两行（44px 触控 + 16px 字号后更挤）。
+     按钮不许换行，曲名超出就截断——两者抢宽度时该让的是曲名 */
+  #back-home, #harmony-back { white-space: nowrap; padding: 0.4rem 0.7rem; }
+  .ptop-row { align-items: center; gap: 0.5rem; }
+  .ptop-piece { min-width: 0; }
+  .ptop-piece b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ptop-piece span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .action-bar > button { font-size: 15px; min-height: 44px; }
+  /* 谱面给高一点：手机竖屏 55vh 只够两行谱 */
+  #score { max-height: 62vh; }
+  /* 摄像头浮窗别压在实时圆点与谱面顶部（那里要看音高提示） */
+  #mouth-panel.floating { top: auto; bottom: 5.2rem; width: 46vw; }
 }
 
 @media (prefers-reduced-motion: reduce) {

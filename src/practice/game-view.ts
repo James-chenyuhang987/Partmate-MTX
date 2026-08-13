@@ -36,7 +36,10 @@ export function runRhythmGame(host: HTMLElement, opts: GameOptions): void {
   const title = document.createElement('b');
   title.textContent = opts.title;
   const tip = document.createElement('span');
-  tip.textContent = '音符到竖线时敲空格（或点轨道）';
+  // 手机上没有空格键，先说点哪儿
+  tip.textContent = window.innerWidth <= 720
+    ? '音符到竖线时点一下轨道'
+    : '音符到竖线时敲空格（或点轨道）';
   head.append(title, tip);
 
   const track = document.createElement('div');

@@ -705,17 +705,51 @@ let loadedSource: { blob: Blob; name: string; fromOmr: boolean } | null = null;
  */
 let pendingScoreRender = false;
 
+/**
+ * 手机上把谱面缩小一点：320px 宽的容器按原尺寸排版，一行只放得下两三个音符，
+ * 整首曲子要滚很久。缩到 0.72 后一行能放下一个完整乐句，反而更好读。
+ */
+const MOBILE_SCORE_ZOOM = 0.72;
+function scoreZoomFor(width: number): number {
+  return width <= 720 ? MOBILE_SCORE_ZOOM : 1;
+}
+
+/**
+ * 手机上不画谱内标题：长中文曲名在 320px 容器里两端都会被裁（OSMD 的老问题），
+ * 而顶栏本来就显示着曲名——省一块空间，还少一处显示不全。
+ */
+function applyScoreLayoutForWidth(width: number): void {
+  if (!renderer) return;
+  renderer.osmd.zoom = scoreZoomFor(width);
+  renderer.osmd.setOptions({ drawTitle: width > 720 });
+}
+
 function applyPendingScoreRender(): void {
   if (!pendingScoreRender || !renderer?.loaded) return;
   pendingScoreRender = false;
+  applyScoreLayoutForWidth(window.innerWidth);
   renderer.osmd.render();
   dimOtherParts(renderer.osmd, selectedPart);
 }
+
+/** 视口跨过手机断点时重排谱面（转屏、桌面缩窗口都会走到）。 */
+let lastScoreZoom = scoreZoomFor(window.innerWidth);
+window.addEventListener('resize', () => {
+  const zoom = scoreZoomFor(window.innerWidth);
+  if (zoom === lastScoreZoom || !renderer?.loaded) return;
+  lastScoreZoom = zoom;
+  applyScoreLayoutForWidth(window.innerWidth);
+  renderer.osmd.render();
+  dimOtherParts(renderer.osmd, selectedPart);
+});
 
 async function loadScore(source: File | string, fromOmr = false, hints?: PartHints): Promise<void> {
   const container = $('score');
   container.innerHTML = '';
   renderer = new ScoreRenderer(container);
+  // 缩放与"画不画标题"必须在 load 之前设——load 内部会渲染一次，
+  // 设在后面就白设了（得再渲染一遍才生效）
+  applyScoreLayoutForWidth(window.innerWidth);
   // 后处理：按提示折叠"逻辑声部漂移"（divisi 让引擎多认声部）+ 同行双音拆 ·上/·下
   model = applyPartHints(await renderer.load(source), hints);
   // 调试句柄（无麦环境下验证复盘渲染用）
