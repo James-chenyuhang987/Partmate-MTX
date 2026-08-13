@@ -82,16 +82,44 @@ def parse_chord(sym):
 # 分析层: 音频 -> 音符
 # ----------------------------------------------------------------------------
 
+def _pyin_chunk(args):
+    y_c, sr, fmin, fmax, hop = args
+    import librosa as _lr
+    f0, v, _ = _lr.pyin(y_c, sr=sr, fmin=_lr.note_to_hz(fmin), fmax=_lr.note_to_hz(fmax),
+                        frame_length=2048, hop_length=hop, fill_na=np.nan)
+    return f0, v
+
+
 def analyze_lead(y, sr, min_note_ms=90, fmin='C2', fmax='C6'):
     """
-    pyin 提取 F0 -> 音符分段
+    pyin 提取 F0 -> 音符分段 (分块多进程, 块边界带 1s 重叠避免切断音符)
     返回 (notes, f0_midi, voiced, hop, times)
     notes: [{'start_s','end_s','start','end','midi'}]  start/end 是采样点
     """
     hop = 256
-    f0, voiced, vprob = librosa.pyin(
-        y, sr=sr, fmin=librosa.note_to_hz(fmin), fmax=librosa.note_to_hz(fmax),
-        frame_length=2048, hop_length=hop, fill_na=np.nan)
+    from multiprocessing import Pool, cpu_count
+    n_chunks = min(max(1, cpu_count()), max(1, int(len(y) / sr / 30)))
+    if n_chunks > 1:
+        pad = sr  # 1s 重叠
+        bounds = [int(len(y) * k / n_chunks) for k in range(n_chunks + 1)]
+        jobs = [(y[max(0, a - pad):min(len(y), b + pad)], sr, fmin, fmax, hop)
+                for a, b in zip(bounds[:-1], bounds[1:])]
+        with Pool(n_chunks) as pool:
+            parts = pool.map(_pyin_chunk, jobs)
+        n_frames = 1 + len(y) // hop
+        f0 = np.full(n_frames, np.nan); voiced = np.zeros(n_frames, bool)
+        for (a, b), (f0_c, v_c) in zip(zip(bounds[:-1], bounds[1:]), parts):
+            off = max(0, a - pad)
+            fa, fb = a // hop, min(b // hop, n_frames)
+            ca = fa - off // hop
+            seg = f0_c[ca:ca + (fb - fa)]
+            f0[fa:fa + len(seg)] = seg
+            vseg = v_c[ca:ca + (fb - fa)]
+            voiced[fa:fa + len(vseg)] = vseg
+    else:
+        f0, voiced, vprob = librosa.pyin(
+            y, sr=sr, fmin=librosa.note_to_hz(fmin), fmax=librosa.note_to_hz(fmax),
+            frame_length=2048, hop_length=hop, fill_na=np.nan)
     times = librosa.frames_to_time(np.arange(len(f0)), sr=sr, hop_length=hop)
     midi = np.full(len(f0), np.nan)
     ok = ~np.isnan(f0)
@@ -192,7 +220,7 @@ def section_at(t, sections):
 
 
 def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
-                 max_up=7, max_down=9, sustained_ms=350, phrase_gap_ms=250):
+                 directives=None, max_up=7, max_down=9, sustained_ms=350, phrase_gap_ms=250):
     """
     notes -> 每个声部的 [{start,end,semitones}]
     纯规则,无模型。这一层以后会被 learned planner 替换,接口不变。
@@ -226,12 +254,16 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
 
     deg_cache, last_deg = {}, {}
 
-    def pick_deg(nominal, pid):
+    def pick_deg(nominal, pid, direction=None):
         opts = DEG_OPTIONS.get(nominal)
         if not opts:
             return nominal
-        if (nominal, pid) in deg_cache:
-            return deg_cache[(nominal, pid)]
+        if direction == 'below':
+            opts = [d for d in opts if d < 0] or opts
+        elif direction == 'above':
+            opts = [d for d in opts if d > 0] or opts
+        if (nominal, pid, direction) in deg_cache:
+            return deg_cache[(nominal, pid, direction)]
         ph_notes = [n for k, n in enumerate(notes) if phrase_id[k] == pid]
         med = float(np.median([n['midi'] for n in ph_notes]))
         # 目标: 和声中位贴近 song_med - 2 (略低于主唱的舒适带)
@@ -241,7 +273,7 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
         # 滞回: 换方向的收益不到 3 半音就沿用上一乐句的, 音色/音区不来回跳
         if prev is not None and prev in opts and dist(prev) - dist(best) < 3:
             best = prev
-        deg_cache[(nominal, pid)] = best
+        deg_cache[(nominal, pid, direction)] = best
         last_deg[nominal] = best
         return best
 
@@ -258,19 +290,26 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
 
     plans = [[] for _ in voices_def]
     for i, n in enumerate(notes):
-        sec = section_at(n['start_s'], sections)
-        rule = SECTION_RULES.get(sec['name'], SECTION_RULES['chorus']) if sec else None
-        n_allowed = len(voices_def) if rule is None else min(rule['voices'], len(voices_def))
-        if n_allowed == 0:
-            continue
-        if rule:
-            e = rule['entry']
-            if e == 'none':
+        dv = None
+        if directives is not None:
+            dv = next((d for d in directives if d['start'] <= n['start_s'] < d['end']), None)
+            if dv is None or dv['voices'] == 0:
+                continue   # 导演没让唱的地方不唱
+            n_allowed = min(dv['voices'], len(voices_def))
+        else:
+            sec = section_at(n['start_s'], sections)
+            rule = SECTION_RULES.get(sec['name'], SECTION_RULES['chorus']) if sec else None
+            n_allowed = len(voices_def) if rule is None else min(rule['voices'], len(voices_def))
+            if n_allowed == 0:
                 continue
-            if e == 'phrase_end' and i not in phrase_end_idx:
-                continue
-            if e == 'sustained' and n['dur_s'] * 1000 < sustained_ms:
-                continue
+            if rule:
+                e = rule['entry']
+                if e == 'none':
+                    continue
+                if e == 'phrase_end' and i not in phrase_end_idx:
+                    continue
+                if e == 'sustained' and n['dur_s'] * 1000 < sustained_ms:
+                    continue
 
         ch = None
         if chords:
@@ -278,7 +317,21 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
             ch = c['pcs'] if c else None
 
         for vi, (deg, vname, style) in enumerate(voices_def):
-            if vi >= n_allowed:
+            direction = None
+            if dv is not None:
+                if deg == 0:   # doubling 声部由导演的 double 开关控制
+                    if not dv.get('double'):
+                        continue
+                else:
+                    style = dv['h1_style'] if vi == 0 else dv['h2_style']
+                    if style == 'off':
+                        continue
+                    direction = dv.get('direction')
+                    if direction == 'mixed':
+                        direction = None
+                if vi >= n_allowed and deg != 0:
+                    continue
+            elif vi >= n_allowed:
                 continue
             if style == 'tails' and i not in phrase_end_idx \
                and n['dur_s'] * 1000 < sustained_ms:
@@ -286,7 +339,7 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
             if deg == 0:
                 off = 0.2   # doubling: 固定 +20 cents 失谐, 否则和 lead 完全同相
             else:
-                deg_here = pick_deg(deg, phrase_id[i])
+                deg_here = pick_deg(deg, phrase_id[i], direction)
                 off = degree_shift(n['midi'], deg_here)
                 tgt = snap_to_chord(n['midi'] + off, ch, 1 if deg_here > 0 else -1)
                 off = tgt - n['midi']
@@ -331,7 +384,7 @@ def shift_full(y, sr, semitones, tonality_hz=8000.0):
     return out
 
 
-def merge_phrases(plan_notes, sr, gap_ms=650, pre_ms=60, post_ms=160):
+def merge_phrases(plan_notes, sr, gap_ms=650, pre_ms=280, post_ms=160):
     """
     把音符按间隔合并成乐句。gate 以乐句为单位而不是音符——音符之间的辅音/字头
     落在音符间隙里,按音符 gate 会把它们全部切掉,出来的东西不像人话。
@@ -369,15 +422,14 @@ def render_voice(y, sr, plan_notes, fade_ms=12, xfade_ms=30, humanize=False, rng
     offsets = sorted({n['semitones'] for n in plan_notes})
     bank = {o: (y.astype(np.float32) if o == 0 else shift_full(y, sr, o)) for o in offsets}
 
-    fade = max(8, int(sr * fade_ms / 1000))
     xf = int(sr * xfade_ms / 1000)
     for ph in merge_phrases(plan_notes, sr):
         s0, e0 = ph['start'], ph['end']
         if humanize and rng is not None:
-            s0 += int(rng.normal(0, 0.008) * sr)         # 整句 onset ±18ms
+            s0 += int(abs(rng.normal(0.012, 0.006)) * sr)   # 入场偏迟: 跟着主唱, 不抢先
             e0 += int(rng.normal(-0.02, 0.015) * sr)
         s0 = max(0, s0); e0 = min(len(y), e0)
-        if e0 - s0 < 2 * fade:
+        if e0 - s0 < int(0.1 * sr):
             continue
         bounds = [max(s0, min(e0, b)) for b in note_bounds(ph)]
         bounds[0], bounds[-1] = s0, e0
@@ -395,8 +447,13 @@ def render_voice(y, sr, plan_notes, fade_ms=12, xfade_ms=30, humanize=False, rng
             if i > 0:           w[:ramp] *= np.linspace(0, 1, ramp)
             if i < len(ns) - 1: w[-ramp:] *= np.linspace(1, 0, ramp)
             buf[a2 - s0:b2 - s0] += seg * w
+        # 入场 swell: 等功率上升, 覆盖换气段; 短乐句 (tails 点缀) 用更长的渐入
+        short = (e0 - s0) < 1.5 * sr
+        fin = min(int((0.22 if short else 0.12) * sr), len(buf) // 2)
+        rel2 = min(int(0.12 * sr), len(buf) // 2)
         w = np.ones(len(buf), np.float32)
-        w[:fade] = np.linspace(0, 1, fade); w[-rel:] = np.linspace(1, 0, rel)
+        w[:fin] = np.sin(np.linspace(0, np.pi / 2, fin)) ** 2
+        w[-rel2:] = np.cos(np.linspace(0, np.pi / 2, rel2)) ** 2
         gain = float(10 ** (rng.normal(0, 1.0) / 20)) if (humanize and rng is not None) else 1.0
         out[s0:e0] += buf * w * gain
     return out
@@ -469,7 +526,7 @@ def render_voice_world(y, sr, plan_notes, formant_ratio=1.0, fade_ms=12,
 # 句尾回声应答 (call-and-response): 乐句结束后空隙够长时, 把句尾复现一次
 # ----------------------------------------------------------------------------
 
-def plan_echo(notes, sections, beats=None, min_gap_s=1.2, delay_s=0.38):
+def plan_echo(notes, sections, beats=None, directives=None, min_gap_s=1.2, delay_s=0.38):
     """返回 [{'src_start','src_end','place'}], 只在 chorus/final 段做。
     beats (采样点数组) 给了就把回声吸附到下一个拍点 —— 不对拍的回声听起来像抢拍"""
     echoes = []
@@ -477,9 +534,14 @@ def plan_echo(notes, sections, beats=None, min_gap_s=1.2, delay_s=0.38):
         gap = (notes[i+1]['start_s'] - n['end_s']) if i + 1 < len(notes) else 999
         if gap < min_gap_s:
             continue
-        sec = section_at(n['start_s'], sections)
-        if sections and (not sec or sec['name'] not in ('chorus', 'final')):
-            continue
+        if directives is not None:
+            dv = next((d for d in directives if d['start'] <= n['start_s'] < d['end']), None)
+            if dv is None or not dv.get('echo'):
+                continue
+        else:
+            sec = section_at(n['start_s'], sections)
+            if sections and (not sec or sec['name'] not in ('chorus', 'final')):
+                continue
         # 句尾 = 最后 1-2 个音 (往回找相邻音)
         j = i
         while j > 0 and n['start_s'] - notes[j-1]['end_s'] < 0.18 and i - j < 1:
@@ -596,6 +658,8 @@ def main():
     p.add_argument('--sections', default=None, help='JSON: [{"name":"verse","start":0,"end":15}]')
     p.add_argument('--chords',   default=None, help='JSON: [{"sym":"F#m","start":0,"end":2}]')
     p.add_argument('--plan',     default=None, help='外部编排 JSON (oracle 诊断路径)')
+    p.add_argument('--directives', default=None, help='LLM 导演编排指令 JSON (llm_director.py 产出)')
+    p.add_argument('--notes-cache', default=None, help='音符分析缓存文件 (存在则跳过 pyin)')
     p.add_argument('--humanize', action='store_true')
     p.add_argument('--renderer', default='stretch', choices=['stretch', 'world'],
                    help='stretch=时域变调(V1)  world=WORLD声码器重合成(V1.5, 每声部不同formant)')
@@ -608,7 +672,15 @@ def main():
     dur = len(y) / SR
     print(f"[lead] {args.lead}  {dur:.1f}s")
 
-    notes, midi, voiced, hop, times = analyze_lead(y, SR)
+    if args.notes_cache and os.path.exists(args.notes_cache):
+        c = json.load(open(args.notes_cache))
+        notes, voiced = c['notes'], np.array(c['voiced'], bool)
+        print(f"[分析] 缓存命中: {len(notes)} 个音符")
+    else:
+        notes, midi, voiced, hop, times = analyze_lead(y, SR)
+        if args.notes_cache:
+            json.dump({'notes': notes, 'voiced': [bool(v) for v in voiced]},
+                      open(args.notes_cache, 'w'))
     print(f"[分析] 检测到 {len(notes)} 个音符, 浊音占比 {np.mean(voiced):.0%}")
     if len(notes) < 5:
         print("  ⚠ 音符太少 —— 先修转谱,不要往后堆功能 (检查干声质量/音域参数)")
@@ -626,7 +698,8 @@ def main():
         voices = json.load(open(args.plan))
         print(f"[编排] 外部注入 (oracle): {len(voices)} 声部")
     else:
-        voices = plan_harmony(notes, args.key, args.preset, chords, sections)
+        directives = json.load(open(args.directives))['sections'] if args.directives else None
+        voices = plan_harmony(notes, args.key, args.preset, chords, sections, directives)
         print(f"[编排] preset={args.preset} key={args.key} "
               f"sections={'有' if sections else '无'} chords={'有' if chords else '无'}")
         for v in voices:
@@ -643,7 +716,8 @@ def main():
     if len(beat_frames):
         beats = librosa.frames_to_samples(beat_frames)
         print(f"[节拍] {float(np.atleast_1d(tempo)[0]):.0f} BPM, 回声吸附拍点")
-    echoes = plan_echo(notes, sections, beats=beats)
+    directives_e = json.load(open(args.directives))['sections'] if args.directives else None
+    echoes = plan_echo(notes, sections, beats=beats, directives=directives_e)
     if echoes:
         eraw = render_echo(y, SR, echoes)
         sf.write(os.path.join(args.out, 'RAW_ECHO.wav'), eraw, SR)

@@ -38,7 +38,7 @@ def align_to(x, ref, max_ms=250):
     return x
 
 
-def gate_by(x, ref, thresh_db=-58, dilate_ms=120, pre_ms=80):
+def gate_by(x, ref, thresh_db=-58, dilate_ms=120, pre_ms=320):
     """SVC 静音段产生底噪, 用 RAW 掩膜门掉。
     阈值 -58: 字头清辅音很轻, 阈值太高会掐头; pre_ms: 掩膜前移提前开门"""
     env = np.abs(sps.lfilter(*sps.butter(2, 20 / (SR / 2), 'low'), np.abs(ref)))

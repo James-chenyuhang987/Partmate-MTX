@@ -34,3 +34,4 @@ harmony/venv/
 harmony/seed-vc/
 harmony/*.wav
 harmony/*.mp3
+harmony/.llm_key

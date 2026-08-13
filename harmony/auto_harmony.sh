@@ -31,10 +31,49 @@ $AUDIO "$HDIR/make_sections.py" "$INST" "$OUT/sections.json"
 echo "== 2.5/6 和弦检测 =="
 $AUDIO "$HDIR/make_chords.py" "$INST" "$OUT/chords.json"
 
-echo "== 3/6 编排+渲染 =="
-$AUDIO "$HDIR/harmony_poc.py" "$VOC" --preset down --sections "$OUT/sections.json" \
-  --chords "$OUT/chords.json" \
-  --humanize --renderer stretch --instrumental "$INST" -o "$OUT/rules"
+if [ "${STAGE:-all}" = "produce" ]; then
+  echo "== produce: 跳过分析阶段 (复用缓存) =="
+else
+echo "== 3/6 编排+渲染 (RULES=${RULES:-local}) =="
+if [ "${RULES:-local}" = "modal" ]; then
+  $AUDIO "$HDIR/rules_cloud.py" "$VOC" "$OUT/rules"
+else
+  $AUDIO "$HDIR/harmony_poc.py" "$VOC" --preset down --sections "$OUT/sections.json" \
+    --chords "$OUT/chords.json" --notes-cache "$OUT/notes_cache.json" \
+    --humanize --renderer stretch --instrumental "$INST" -o "$OUT/rules"
+fi
+
+fi
+
+if [ "${STAGE:-all}" = "analyze" ]; then
+  echo "== 分析完成, 等待导演指令 =="
+  exit 0
+fi
+
+if [ "${STAGE:-all}" = "produce" ] && [ -f "$OUT/directives.json" ]; then
+  echo "== 3.6/6 按导演指令重排 =="
+  if [ "${RULES:-local}" = "modal" ]; then
+    $AUDIO "$HDIR/rules_cloud.py" "$VOC" "$OUT/rules" --directives "$OUT/directives.json"
+  else
+    $AUDIO "$HDIR/harmony_poc.py" "$VOC" --preset down --sections "$OUT/sections.json" \
+      --chords "$OUT/chords.json" --directives "$OUT/directives.json" \
+      --notes-cache "$OUT/notes_cache.json" \
+      --humanize --renderer stretch --instrumental "$INST" -o "$OUT/rules"
+  fi
+fi
+
+if [ "${DIRECTOR:-rules}" = "llm" ]; then
+  echo "== 3.5/6 LLM 编排导演 =="
+  $AUDIO "$HDIR/llm_director.py" "$OUT" "$OUT/directives.json"
+  if [ "${RULES:-local}" = "modal" ]; then
+    $AUDIO "$HDIR/rules_cloud.py" "$VOC" "$OUT/rules" --directives "$OUT/directives.json"
+  else
+    $AUDIO "$HDIR/harmony_poc.py" "$VOC" --preset down --sections "$OUT/sections.json" \
+      --chords "$OUT/chords.json" --directives "$OUT/directives.json" \
+      --notes-cache "$OUT/notes_cache.json" \
+      --humanize --renderer stretch --instrumental "$INST" -o "$OUT/rules"
+  fi
+fi
 
 echo "== 4/6 参考音色 =="
 if [ -z "$REF" ]; then
@@ -61,10 +100,12 @@ fi
 echo "== 5/6 SVC 换声 (SVC=${SVC:-local}) =="
 mkdir -p "$OUT/svc"
 if [ "${SVC:-local}" = "modal" ]; then
+  # 只转有声段 + 两轨并行: 时间和 Modal 费用都省一半以上
   for stem in RAW_H1_3rd_below RAW_H2_6th_below; do
-    $AUDIO "$HDIR/svc_cloud.py" "$OUT/rules/$stem.wav" "$REF" \
-      "$OUT/svc/vc_${stem}_ref_self_1.0_30_0.7.wav"
+    $AUDIO "$HDIR/svc_compact.py" "$OUT/rules/$stem.wav" "$REF" \
+      "$OUT/svc/vc_${stem}_ref_self_1.0_30_0.7.wav" &
   done
+  wait
 elif [ "${SVC:-local}" = "skip" ]; then
   # 无 SVC 档: 直接用规则渲染结果 (质量降一档, 但零 GPU)
   cp "$OUT/rules/RAW_H1_3rd_below.wav" "$OUT/svc/vc_RAW_H1_3rd_below_ref_self_1.0_30_0.7.wav"
