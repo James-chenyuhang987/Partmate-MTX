@@ -47,8 +47,9 @@ def gate_by(x, ref, thresh_db=-58, dilate_ms=120, pre_ms=320):
     env = np.abs(sps.lfilter(*sps.butter(2, 20 / (SR / 2), 'low'), np.abs(ref)))
     mask = (env > 10 ** (thresh_db / 20)).astype(np.float32)
     mask = np.roll(mask, -int(SR * pre_ms / 1000)); mask[-int(SR * pre_ms / 1000):] = 0
+    from scipy.ndimage import uniform_filter1d
     n = int(SR * dilate_ms / 1000)
-    mask = np.convolve(mask, np.ones(2 * n) / n, 'same').clip(0, 1)   # 膨胀+平滑边缘
+    mask = (uniform_filter1d(mask, 2 * n) * 2).clip(0, 1)   # 膨胀+平滑, O(n)
     return x * mask
 
 
@@ -76,8 +77,9 @@ if dirs_path and os.path.exists(dirs_path):
     for sec in json.load(open(dirs_path)).get('sections', []):
         a, b = int(sec['start'] * SR), min(len(bus), int(sec['end'] * SR))
         genv[a:b] = float(sec.get('gain_db', 0))
-    k = int(0.5 * SR)
-    genv = np.convolve(genv, np.ones(k) / k, 'same')
+    from scipy.ndimage import uniform_filter1d
+    genv = uniform_filter1d(genv, int(0.5 * SR))   # O(n), np.convolve 在这里是 O(n*k) 灾难
+
     bus *= (10 ** (genv / 20))[:, None]
 
 # ② 主唱侧链让位: 主唱响时 BGV 退 0~2dB, 贴合呼吸

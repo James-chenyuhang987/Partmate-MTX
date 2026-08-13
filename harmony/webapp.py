@@ -47,6 +47,11 @@ def run_stage(jid, stage, extra_env=None):
         open(os.path.join(d, 'done' if r.returncode == 0 else 'failed'), 'w').close()
 
 
+@app.get('/api/status')
+def api_status():
+    return {'available': True}
+
+
 @app.post('/api/upload')
 async def upload(file: UploadFile = File(...)):
     jid = time.strftime('%m%d%H%M%S') + '-' + uuid.uuid4().hex[:6]
@@ -156,7 +161,14 @@ async def produce(jid: str, request: Request):
 
 @app.get('/api/job/{jid}/{kind}')
 def audio(jid: str, kind: str):
-    if not _valid(jid) or kind not in ('mix', 'bgv'):
+    if not _valid(jid):
+        return JSONResponse({'error': 'bad request'}, status_code=400)
+    if kind == 'plan':
+        p = os.path.join(jdir(jid), 'out', 'rules', 'plan.json')
+        if not os.path.exists(p):
+            return JSONResponse({'error': 'not ready'}, status_code=404)
+        return JSONResponse(json.load(open(p)))
+    if kind not in ('mix', 'bgv'):
         return JSONResponse({'error': 'bad request'}, status_code=400)
     p = os.path.join(jdir(jid), 'out', 'final', 'MIX.mp3' if kind == 'mix' else 'BGV.mp3')
     if not os.path.exists(p):

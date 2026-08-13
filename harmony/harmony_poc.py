@@ -251,6 +251,9 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
     for i in range(1, len(notes)):
         gap = notes[i]['start_s'] - notes[i-1]['end_s']
         phrase_id[i] = phrase_id[i-1] + (gap * 1000 >= phrase_gap_ms)
+    ph_members = {}
+    for i, pid in enumerate(phrase_id):
+        ph_members.setdefault(int(pid), []).append(i)
 
     deg_cache, last_deg = {}, {}
 
@@ -333,9 +336,17 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
                     continue
             elif vi >= n_allowed:
                 continue
-            if style == 'tails' and i not in phrase_end_idx \
-               and n['dur_s'] * 1000 < sustained_ms:
-                continue   # 只接句尾两个音和长音
+            note_gain = 1.0
+            if style == 'tails':
+                mem = ph_members[int(phrase_id[i])]
+                frac = mem.index(i) / max(1, len(mem) - 1)
+                if frac < 0.35 and i not in phrase_end_idx \
+                   and n['dur_s'] * 1000 < sustained_ms:
+                    continue   # 句子前 1/3 不进
+                # 句中渐入: 音量沿句子爬坡, 句尾全量 (解决点缀声部的唐突感)
+                note_gain = round(min(1.0, 0.25 + 0.75 * max(0.0, (frac - 0.35) / 0.5)), 2)
+                if i in phrase_end_idx:
+                    note_gain = 1.0
             if deg == 0:
                 off = 0.2   # doubling: 固定 +20 cents 失谐, 否则和 lead 完全同相
             else:
@@ -361,6 +372,7 @@ def plan_harmony(notes, key_str, preset='rich', chords=None, sections=None,
                         continue
             plans[vi].append({'start': n['start'], 'end': n['end'],
                               'semitones': off, 'lead_midi': n['midi'],
+                              'g': note_gain if style == 'tails' else 1.0,
                               't': round(n['start_s'], 3)})
     return [{'name': voices_def[i][1], 'notes': plans[i]} for i in range(len(voices_def))]
 
@@ -454,7 +466,7 @@ def render_voice(y, sr, plan_notes, fade_ms=12, xfade_ms=30, humanize=False, rng
             b2 = min(e0, bounds[i + 1] + xf // 2)
             if b2 - a2 < 4:
                 continue
-            seg = bank[n['semitones']][a2:b2].copy()
+            seg = bank[n['semitones']][a2:b2].copy() * float(n.get('g', 1.0))
             w = np.ones(len(seg), np.float32)
             ramp = max(2, min(xf, len(seg) // 2))
             if i > 0:           w[:ramp] *= np.linspace(0, 1, ramp)
@@ -608,14 +620,13 @@ def biquad_peaking(x, sr, f0, gain_db, Q=1.0):
 
 
 def compress(x, sr, thresh_db=-24, ratio=4.0, atk_ms=18, rel_ms=120, makeup_db=3):
-    # atk 18ms: 放过字头瞬态, 5ms 会把辅音压糊
+    # atk 18ms: 放过字头瞬态。包络用两段 C 速滤波近似 (原逐样本 Python 循环 288s×4轨要 2 分钟):
+    # 快级=attack 平滑, 慢级=release 平滑, 取两者最大 —— 起音快收音慢的标准形状
     env = np.abs(x) + 1e-9
     a_a = np.exp(-1 / (sr * atk_ms / 1000)); a_r = np.exp(-1 / (sr * rel_ms / 1000))
-    e = np.zeros_like(env); prev = env[0]
-    for i, v in enumerate(env):
-        c = a_a if v > prev else a_r
-        prev = c * prev + (1 - c) * v
-        e[i] = prev
+    fast = sps.lfilter([1 - a_a], [1, -a_a], env)
+    slow = sps.lfilter([1 - a_r], [1, -a_r], env)
+    e = np.maximum(fast, slow)
     edb = 20 * np.log10(e + 1e-9)
     over = np.maximum(0, edb - thresh_db)
     gr = -over * (1 - 1 / ratio)
