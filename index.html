@@ -132,7 +132,7 @@
             </div>
             <div class="transport-sub">
               <button id="mic-btn" class="primary">开始跟唱</button>
-              <button id="mouth-jump" title="用摄像头看自己的口型（画面只在本机处理，不上传）">📹 口型镜像</button>
+              <button id="mouth-jump" title="用摄像头看自己的口型（画面只在本机处理，不上传）">📹 摄像头口型教练</button>
               <span id="loop-status" title="shift+点击乐谱小节两次可设定循环区间"></span>
               <button id="loop-clear-btn" hidden>取消循环</button>
               <span id="transpose-status" hidden></span>
@@ -211,8 +211,10 @@
               <h3>分声部混音台</h3>
               <div id="mixer"></div>
             </div>
+            <p id="mouth-stub" class="hint" hidden>📹 摄像头口型教练已浮在屏幕角落——唱歌时眼睛在谱面上也看得见。</p>
             <div id="mouth-panel">
-              <h3>口型镜像
+              <h3>摄像头口型教练
+                <button id="mouth-collapse" class="ghost-btn" hidden title="只留提示文字，收起画面">收起画面</button>
                 <button id="mouth-toggle" class="ghost-btn" title="开启后画面只在本机处理，不上传、不留档">开启摄像头</button>
               </h3>
               <div id="mouth-body" hidden>
@@ -276,6 +278,8 @@
             <p class="sec-lead">按「起唱 &gt; 节奏 &gt; 音准」优先级自动开出；点开始即设好循环区间、速度与引导档，唱完这遍自动出反馈。</p>
           </div>
           <div id="prescriptions"></div>
+          <div id="game-host" hidden></div>
+          <p id="game-note-line" class="hint" hidden></p>
           <p class="pane-empty" id="rx-empty">
             暂无处方——本次没有检测到需要专项训练的问题，或还没有跟唱数据。
           </p>

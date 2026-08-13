@@ -1087,8 +1087,70 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .hm-strip i { position: absolute; top: 0; height: 100%; min-width: 2px; opacity: 0.85; }
 .hm-intervals { margin: 0; font-size: 0.75rem; color: var(--muted-fg); line-height: 1.7; }
 
-/* ── 口型镜像（画面）───────────────────────────────────────────────────── */
-#mouth-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+/* ── 教学 / 游戏模式选择 + 节奏跑酷 ──────────────────────────────────────── */
+.rx-modes { display: flex; gap: 0.4rem; margin: 0.2rem 0 0.9rem; }
+.rx-modes button[data-on="1"] { background: var(--brass-lite); border-color: var(--brass); color: var(--brass-deep); }
+.rx-modes button:disabled { opacity: 0.4; }
+
+.game-wrap { margin-top: 0.6rem; padding: 0.9rem 1rem 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--card-2); }
+.game-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.7rem; }
+.game-head b { font-size: 0.9rem; }
+.game-head span { font-size: 0.74rem; color: var(--muted-fg); }
+/* 轨道：音符从右往左滑到判定线 */
+.game-track {
+  position: relative;
+  height: 84px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--card-3);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.game-line { position: absolute; left: 18%; top: 0; width: 2px; height: 100%; background: var(--brass); opacity: 0.9; }
+.game-note {
+  position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 12px rgba(74, 158, 191, 0.5);
+  transition: opacity 0.15s;
+}
+.game-note.entry { width: 24px; height: 24px; margin: -12px 0 0 -12px; background: var(--brass); box-shadow: 0 0 16px rgba(201, 168, 76, 0.6); }
+.game-note[data-hit="1"] { background: var(--green); box-shadow: 0 0 14px rgba(76, 175, 130, 0.6); }
+/* 休止区：斜纹提示"这里别敲" */
+.game-rest {
+  position: absolute; top: 0; height: 100%;
+  background: repeating-linear-gradient(45deg, rgba(238,242,247,0.06) 0 6px, transparent 6px 12px);
+}
+.game-flash { margin-top: 0.7rem; text-align: center; font-size: 1rem; font-weight: 700; min-height: 1.4em; }
+.game-flash[data-level="good"] { color: var(--green); }
+.game-flash[data-level="early"] { color: var(--warning); }
+.game-flash[data-level="late"] { color: var(--vermilion); }
+.game-flash[data-level="miss"] { color: var(--muted-fg); }
+.game-counter { margin: 0.2rem 0 0; text-align: center; font-size: 0.78rem; color: var(--muted-fg); font-family: var(--font-data); }
+
+/* ── 摄像头口型教练（画面）───────────────────────────────────────────────────── */
+#mouth-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+/* 开着摄像头时浮到角落：唱歌时眼睛在谱面上，埋在设置卡里等于看不见。
+   刻意不搬 DOM（挪动 <video> 在部分浏览器会中断流），只把面板本身改成固定定位 */
+#mouth-panel.floating {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 55;
+  width: min(272px, 44vw);
+  padding: 0.75rem 0.85rem 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+#mouth-panel.floating h3 { margin: 0 0 0.55rem; font-size: 0.8rem; }
+#mouth-panel.floating.collapsed #mouth-stage,
+#mouth-panel.floating.collapsed .mouth-bar,
+#mouth-panel.floating.collapsed .mouth-note { display: none; }
+@media (max-width: 720px) {
+  /* 手机上底部中间是行动栏、右下是新手指南，浮窗挪到右上免得叠在一起 */
+  #mouth-panel.floating { left: auto; right: 0.6rem; top: 4.5rem; bottom: auto; width: 42vw; }
+}
 .ghost-btn {
   padding: 0.3rem 0.7rem; border-radius: var(--pill); cursor: pointer;
   background: none; border: 1px solid var(--border-strong); color: var(--muted-fg);

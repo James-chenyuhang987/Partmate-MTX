@@ -19,6 +19,8 @@ import {
 import { describeNextStep, masteryFor, rangeScore } from './practice/progression';
 import { endTour, startTour } from './ui/tour';
 import { countWrong, withInterference, type InterferenceNote } from './practice/interference';
+import { gameKindFor } from './practice/rhythm-game';
+import { closeGame, runRhythmGame } from './practice/game-view';
 import { MouthCoach, type MouthState } from './ui/mouth-coach';
 import { initHarmonyView } from './harmony/harmony-view';
 import { MicPitchSource } from './pitch/mic-source';
@@ -550,7 +552,54 @@ function renderPrescriptions(list: Prescription[], attempts: RxAttempt[] = []): 
       ? `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度 · 移低小三度）`
       : `开始练习（${Math.round(rx.tempoMultiplier * 100)}% 速度）`;
     btn.addEventListener('click', () => startPrescription(rx));
-    card.append(title, reason);
+
+    // 教学模式 / 游戏模式二选一（移植 part-mate-flow 的 TRAINING_MODES）。
+    // 游戏只对节奏与起唱类问题开放——按空格测不出音准，那种情形老实说没有游戏。
+    const gameKind = gameKindFor(rx.issueKind);
+    const modes = document.createElement('div');
+    modes.className = 'rx-modes';
+    const teachBtn = document.createElement('button');
+    teachBtn.className = 'mini';
+    teachBtn.textContent = '📖 教学模式';
+    teachBtn.title = '跟着上面三步在真谱面上练（会开麦判定，成绩进疗效档案）';
+    teachBtn.dataset.on = '1';
+    const gameBtn = document.createElement('button');
+    gameBtn.className = 'mini';
+    gameBtn.textContent = '🎮 游戏模式';
+    gameBtn.title = gameKind
+      ? '节奏跑酷：音符到判定线时敲空格。练"数拍子"这件事，游戏分不进能力评估'
+      : '这类问题没有游戏模式——按空格测不出音准，只能在真谱面上唱';
+    gameBtn.disabled = gameKind === null;
+    modes.append(teachBtn, gameBtn);
+
+    teachBtn.addEventListener('click', () => {
+      closeGame();
+      $('game-host').hidden = true;
+      teachBtn.dataset.on = '1';
+      delete gameBtn.dataset.on;
+      btn.hidden = false;
+    });
+    gameBtn.addEventListener('click', () => {
+      if (!gameKind) return;
+      gameBtn.dataset.on = '1';
+      delete teachBtn.dataset.on;
+      btn.hidden = true; // 游戏模式下不走真谱面
+      stop();
+      runRhythmGame($('game-host'), {
+        kind: gameKind,
+        // 关卡速度跟着处方的降速倍率走，和真练一致
+        beatMs: Math.round(600 / rx.tempoMultiplier),
+        title: `${rx.title} · 节奏跑酷`,
+        onDone: (score) => {
+          const line = $('game-note-line');
+          line.hidden = false;
+          line.textContent = score.passed
+            ? `过关：平均偏差 ${score.maeMs}ms。这一局只练了拍点感——真正算数的是回到谱面上唱一遍。`
+            : `没过关：${score.maeMs === null ? '一下都没敲中' : `平均偏差 ${score.maeMs}ms、漏敲 ${score.missed}`}。多来两局，然后回谱面上唱。`;
+        },
+      });
+    });
+    card.append(title, reason, modes);
     // 怎么练的三步（最后一步撤掉提示自检）
     if (rx.steps && rx.steps.length > 0) {
       const ol = document.createElement('ol');
@@ -877,7 +926,7 @@ function applyInterferenceToggle(): void {
 $('interfere-on').addEventListener('change', applyInterferenceToggle);
 $('interfere-part').addEventListener('change', applyInterferenceToggle);
 
-// ── 口型镜像（画面）：显式开启，画面不离开本机，结论不计入评分 ──────────────
+// ── 摄像头口型教练（画面）：显式开启，画面不离开本机，结论不计入评分 ──────────────
 /** 跟唱那一行的入口：滚到面板并直接开摄像头 */
 $('mouth-jump').addEventListener('click', () => {
   $('mouth-panel').scrollIntoView({ block: 'center', behavior: 'auto' });
@@ -894,6 +943,20 @@ function updateMouthUI(s: MouthState): void {
   hint.dataset.level = s.level;
 }
 
+/** 浮窗开关：开着摄像头就浮到角落（唱歌时眼睛在谱面上，埋在设置卡里等于看不见） */
+function setMouthFloating(on: boolean): void {
+  $('mouth-panel').classList.toggle('floating', on);
+  $('mouth-panel').classList.remove('collapsed');
+  $('mouth-stub').hidden = !on;
+  $('mouth-collapse').hidden = !on;
+  $('mouth-collapse').textContent = '收起画面';
+}
+
+$('mouth-collapse').addEventListener('click', () => {
+  const collapsed = $('mouth-panel').classList.toggle('collapsed');
+  $('mouth-collapse').textContent = collapsed ? '展开画面' : '收起画面';
+});
+
 $('mouth-toggle').addEventListener('click', () => {
   void (async () => {
     const btn = $<HTMLButtonElement>('mouth-toggle');
@@ -901,6 +964,7 @@ $('mouth-toggle').addEventListener('click', () => {
       mouthCoach.stop();
       mouthCoach = null;
       $('mouth-body').hidden = true;
+      setMouthFloating(false);
       btn.textContent = '开启摄像头';
       delete btn.dataset.on;
       return;
@@ -922,11 +986,13 @@ $('mouth-toggle').addEventListener('click', () => {
     try {
       await mouthCoach.start();
       $('mouth-body').hidden = false;
+      setMouthFloating(true);
       btn.textContent = '关闭摄像头';
       btn.dataset.on = '1';
     } catch {
       mouthCoach = null;
-      $('mouth-hint').textContent = '拿不到摄像头（没授权或设备被占用），口型镜像已停用';
+      setMouthFloating(false);
+      $('mouth-hint').textContent = '拿不到摄像头（没授权或设备被占用），摄像头口型教练已停用';
       $('mouth-body').hidden = false;
     }
   })();
