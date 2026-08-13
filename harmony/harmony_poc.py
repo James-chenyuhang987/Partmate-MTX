@@ -411,6 +411,11 @@ def note_bounds(ph):
                             for i in range(len(ns) - 1)] + [ph['end']]
 
 
+def _shift_job(a):
+    y, sr, o = a
+    return o, shift_full(y, sr, o)
+
+
 def render_voice(y, sr, plan_notes, fade_ms=12, xfade_ms=30, humanize=False, rng=None):
     """
     "移调库 + 乐句拼接": 对每个用到的半音数整轨渲染一次;以乐句为 gate 单位,
@@ -420,7 +425,15 @@ def render_voice(y, sr, plan_notes, fade_ms=12, xfade_ms=30, humanize=False, rng
     if not plan_notes:
         return out
     offsets = sorted({n['semitones'] for n in plan_notes})
-    bank = {o: (y.astype(np.float32) if o == 0 else shift_full(y, sr, o)) for o in offsets}
+    # 每个半音数一条独立整轨 -> 进程池并行 (串行时是最大单块耗时, 且只吃 1 核)
+    from multiprocessing import Pool, cpu_count
+    jobs = [(y, sr, o) for o in offsets if o != 0]
+    bank = {0: y.astype(np.float32)} if 0 in offsets else {}
+    if len(jobs) > 1:
+        with Pool(min(len(jobs), max(1, cpu_count() - 1))) as pool:
+            bank.update(dict(pool.map(_shift_job, jobs)))
+    elif jobs:
+        bank[jobs[0][2]] = shift_full(y, sr, jobs[0][2])
 
     xf = int(sr * xfade_ms / 1000)
     for ph in merge_phrases(plan_notes, sr):

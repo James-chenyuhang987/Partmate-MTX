@@ -9,7 +9,10 @@ from scipy import signal as sps
 from harmony_poc import SR, load_mono, bgv_chain, pan_stereo, plate_ir, lufs_ish
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
-inst_path, bed_path, masks = None, None, []
+inst_path, bed_path, dirs_path, masks = None, None, None, []
+if '--directives' in sys.argv:
+    dirs_path = sys.argv[sys.argv.index('--directives') + 1]
+    args.remove(dirs_path) if dirs_path in args else None
 if '--instrumental' in sys.argv:
     inst_path = sys.argv[sys.argv.index('--instrumental') + 1]
     args.remove(inst_path)
@@ -65,6 +68,24 @@ for i, p in enumerate(stems):
 ir = plate_ir(SR, decay=1.1)
 wet = np.stack([sps.fftconvolve(bus[:, c], ir)[:len(bus)] for c in range(2)], 1)
 bus = bus + 0.16 * wet.astype(np.float32)
+
+# ① 段落电平自动化: 导演的 gain_db 生效 (500ms 缓变)
+if dirs_path and os.path.exists(dirs_path):
+    import json
+    genv = np.zeros(len(bus), np.float32)
+    for sec in json.load(open(dirs_path)).get('sections', []):
+        a, b = int(sec['start'] * SR), min(len(bus), int(sec['end'] * SR))
+        genv[a:b] = float(sec.get('gain_db', 0))
+    k = int(0.5 * SR)
+    genv = np.convolve(genv, np.ones(k) / k, 'same')
+    bus *= (10 ** (genv / 20))[:, None]
+
+# ② 主唱侧链让位: 主唱响时 BGV 退 0~2dB, 贴合呼吸
+env = np.abs(sps.lfilter(*sps.butter(2, 8 / (SR / 2), 'low'), np.abs(y))).astype(np.float32)
+ref95 = np.percentile(env[env > 1e-4], 95) if (env > 1e-4).any() else 1.0
+duck = 10 ** (-2.0 * np.clip(env / (ref95 + 1e-9), 0, 1) / 20)
+bus *= duck[:, None]
+
 sf.write(os.path.join(out_dir, 'BGV_bus.wav'), bus, SR)
 
 if bed_path:
