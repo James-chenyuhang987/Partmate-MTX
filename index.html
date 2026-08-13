@@ -6,6 +6,31 @@
     <title>声伴 PartMate · 合唱专项陪练</title>
   </head>
   <body>
+    <!-- ══════════════ 登录（输入名字即可进入）══════════════ -->
+    <div id="view-login" hidden>
+      <div class="login-panel">
+        <div class="brand">
+          <span class="brand-icon">𝄞</span>
+          <span class="brand-text">
+            <b>声伴 PartMate</b>
+            <i>合唱专项陪练与指挥分析</i>
+          </span>
+        </div>
+        <h1 class="login-title">先告诉我们你是谁</h1>
+        <p class="login-lead">
+          输入名字即可进入——不设密码、不收手机号。这个名字用来归档你的练习录音与成绩，
+          也是指挥端热力图上认出你的那一行。
+        </p>
+        <form id="login-form" class="login-form">
+          <input type="text" id="login-name" maxlength="40" autocomplete="nickname"
+                 placeholder="你的名字，例如：张三" required />
+          <button type="submit" class="primary">进入 →</button>
+        </form>
+        <p id="login-error" class="login-error" hidden></p>
+        <p class="login-note">名字只存在这台设备的浏览器里，随时可以在首页右上角切换。</p>
+      </div>
+    </div>
+
     <!-- ══════════════ 首页（角色入口）══════════════ -->
     <div id="view-home">
       <header class="home-top">
@@ -15,6 +40,11 @@
             <b>声伴 PartMate</b>
             <i>合唱专项陪练与指挥分析</i>
           </span>
+        </div>
+        <div class="home-user" id="home-user">
+          <span class="hu-avatar" id="home-user-avatar"></span>
+          <span class="hu-name" id="home-user-name"></span>
+          <button id="home-switch-user" class="ghost" title="换一个名字进入（本机录音按名字分开存）">切换用户</button>
         </div>
       </header>
 
@@ -63,6 +93,18 @@
             <b>和声工坊</b>
             <p>给一条主唱干声自动配三声部和声，多轨试听与编排查看</p>
             <span class="rc-go accent-fg">开始配和声 →</span>
+          </button>
+
+          <button id="home-profile" class="role-card">
+            <span class="rc-icon brass" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="12" cy="8" r="3.4" />
+                <path d="M4.6 20a7.4 7.4 0 0 1 14.8 0" />
+              </svg>
+            </span>
+            <b>个人项目</b>
+            <p>回听自己历次跟唱的录音与成绩，录音只存在这台设备上</p>
+            <span class="rc-go brass-fg">查看我的录音 →</span>
           </button>
         </div>
       </section>
@@ -351,6 +393,52 @@
     </div>
 
     <!-- 扫描前小问题（帮助识别：divisi 段落会让引擎多认声部） -->
+
+    <!-- ══════════════ 个人项目（本机录音）══════════════ -->
+    <div id="view-profile" hidden>
+      <header class="practice-top">
+        <div class="ptop-row">
+          <button id="profile-back" class="ghost">‹ 返回</button>
+          <div class="ptop-piece">
+            <span class="ptop-note">◍</span>
+            <b id="profile-name">个人项目</b>
+            <span>本机保存的跟唱录音</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="practice-main profile-main">
+        <section class="pane pane-narrow">
+          <div class="sec-head">
+            <p class="sec-kicker">个人项目</p>
+            <h2 class="sec-title">我的跟唱录音</h2>
+            <p class="sec-lead">
+              每次跟唱都会自动在这台设备上留一份录音，方便回听「当时到底唱成什么样」。
+              这些录音<b>不会上传</b>——要给指挥听，请到「练习反馈」页单独点「提交给指挥」。
+            </p>
+          </div>
+
+          <div class="stat-grid" id="profile-stats"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <span>
+                <b>录音列表</b>
+                <i>点「试听」才加载音频；「导出」把这一遍存成文件带走</i>
+              </span>
+              <button id="profile-clear" class="ghost">清空全部</button>
+            </div>
+            <div id="profile-recordings"></div>
+          </div>
+
+          <p class="tip-card">
+            <span class="tip-icon">🔒</span>
+            录音存在浏览器的本地存储里——清理浏览器数据或换一台设备就会消失，
+            想长期留存请用「导出」。每人最多保留最近 60 遍，超出后自动删掉最旧的。
+          </p>
+        </section>
+      </main>
+    </div>
 
     <!-- ══════════════ 和声工坊（harmony pipeline）══════════════ -->
     <div id="view-harmony" hidden>
