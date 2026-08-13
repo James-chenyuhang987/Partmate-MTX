@@ -161,6 +161,51 @@ label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center;
   label:has(> input[type="checkbox"]) { min-height: 44px; }
 }
 
+/* ══ 登录（输入名字即进）══════════════════════════════════════════ */
+#view-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+.login-panel {
+  width: min(100%, 470px);
+  padding: 2.1rem 2rem 1.8rem;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-card);
+  animation: fade-up 0.6s ease-out both;
+}
+.login-title {
+  margin: 1.5rem 0 0;
+  font-size: 1.7rem;
+  letter-spacing: 0.05em;
+  background: linear-gradient(120deg, #ecd79c 5%, #d0a63c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.login-lead { margin: 0.8rem 0 1.5rem; font-size: 0.87rem; line-height: 1.9; color: var(--muted-fg); }
+.login-form { display: flex; gap: 0.6rem; }
+.login-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.62rem 0.95rem;
+  border-radius: var(--pill);
+  border: 1px solid var(--border-strong);
+  background: rgba(238, 242, 247, 0.05);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
+.login-form input::placeholder { color: rgba(139, 156, 176, 0.65); }
+.login-form button { white-space: nowrap; padding: 0.62rem 1.4rem; font-weight: 600; }
+.login-error { margin: 0.7rem 0 0; font-size: 0.83rem; color: var(--vermilion); }
+.login-note { margin: 1.1rem 0 0; font-size: 0.76rem; line-height: 1.7; color: rgba(139, 156, 176, 0.75); }
+
 /* ══ 首页 ══════════════════════════════════════════════════════════ */
 #view-home { display: flex; flex-direction: column; min-height: 100vh; }
 .home-top { max-width: 1150px; width: 100%; margin: 0 auto; padding: 1.35rem 1.4rem; }
@@ -291,6 +336,59 @@ label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center;
 .rc-go { font-size: 0.82rem; font-weight: 600; }
 .accent-fg { color: var(--accent); }
 .brass-fg { color: var(--brass-deep); }
+
+/* 首页顶栏右侧的当前用户 */
+.home-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.home-user { display: inline-flex; align-items: center; gap: 0.55rem; }
+.hu-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--brass-lite);
+  border: 1px solid rgba(201, 168, 76, 0.3);
+  color: var(--brass-deep);
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+}
+.hu-name { font-size: 0.87rem; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-user button { padding: 0.3rem 0.8rem; font-size: 0.78rem; }
+
+/* ══ 个人项目 ══════════════════════════════════════════════════════ */
+.profile-main { padding-bottom: 2.5rem; } /* 这一页没有底部固定行动栏 */
+.take-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.7rem 1rem;
+  padding: 0.75rem 0.2rem;
+  border-bottom: 1px solid var(--border);
+}
+.take-item:last-child { border-bottom: 0; }
+.take-head { min-width: 0; }
+.take-head b { display: block; font-size: 0.92rem; letter-spacing: 0.03em; }
+.take-meta { display: block; margin-top: 0.22rem; font-size: 0.76rem; color: var(--muted-fg); font-family: var(--font-data); }
+.take-score {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.02rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: rgba(238, 242, 247, 0.05);
+}
+.take-score[data-tone="good"] { color: var(--green); }
+.take-score[data-tone="ok"] { color: var(--brass-deep); }
+.take-score[data-tone="bad"] { color: var(--vermilion); }
+.take-score[data-tone="none"] { color: var(--muted-fg); font-size: 0.78rem; font-family: var(--font-body); }
+.take-actions { display: inline-flex; gap: 0.35rem; }
+.take-player { grid-column: 1 / -1; }
+.take-player audio { width: 100%; height: 36px; }
+@media (max-width: 560px) {
+  .take-item { grid-template-columns: 1fr auto; }
+  .take-actions { grid-column: 1 / -1; }
+}
 
 .home-foot { padding: 1.4rem; text-align: center; font-size: 0.74rem; color: rgba(139, 156, 176, 0.6); }
 

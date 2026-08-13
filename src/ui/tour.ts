@@ -34,9 +34,36 @@ export const TOURS: Record<string, TourStep[]> = {
       content: '指挥在这里看全团数据：薄弱小节热力图、各团员练习情况，以及团员自愿提交的录音。',
     },
     {
+      target: 'home-profile',
+      title: '个人项目',
+      content: '每次跟唱都会在这台设备上自动留一份录音。想听听自己当时唱成什么样，来这里翻。录音不上传。',
+    },
+    {
       target: 'tour-btn',
       title: '随时回看',
       content: '任何页面点右下角「新手指南」，都能重新打开当前页面的引导。',
+    },
+  ],
+  profile: [
+    {
+      title: '这是你的个人项目',
+      content: '这里只放你自己的东西：历次跟唱的录音，按时间倒序排。',
+    },
+    {
+      target: 'profile-stats',
+      title: '一眼看总量',
+      content: '录了多少遍、累计多久、占多大空间，以及有评分那几遍的平均命中率。',
+    },
+    {
+      target: 'profile-recordings',
+      title: '回听与导出',
+      content: '「试听」当场听；「导出」把这一遍存成文件——换设备或想长期留存都靠它，'
+        + '因为录音只在这台设备的浏览器里，清缓存就没了。',
+    },
+    {
+      target: 'profile-clear',
+      title: '随时清空',
+      content: '录音从不上传，删不删你说了算。要给指挥听，得回「练习反馈」页单独提交。',
     },
   ],
   member: [

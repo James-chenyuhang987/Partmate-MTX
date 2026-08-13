@@ -7,7 +7,7 @@
 ```bash
 npm install
 npm run dev    # http://localhost:5173
-npm test       # 80 个单元测试（vendored 检测/播放管线）
+npm test       # 366 个单元测试（vendored 检测/播放管线 + 判定/处方/本地录音库）
 ```
 
 ## 结构
@@ -16,8 +16,20 @@ npm test       # 80 个单元测试（vendored 检测/播放管线）
 - `src/score/` — 客户端 MusicXML → ScoreModel 解析（替代上游的 Python 后端）
 - `src/pitch/mic-source.ts` — pitchy 实时音高检测（替代上游的 CREPE WebSocket 后端）
 - `src/practice/` — 处方路由（进入 > 归因 > 音准，JSON 规则式）
+- `src/profile/` — 个人项目：本机录音库（IndexedDB）与「我的跟唱录音」页
 - `src/main.ts` — 完整闭环：选曲选声部 → 分声部跟练（混音台/引导三档渐撤/小节循环）→
   跟唱侦错（音准/进入/偏向声部 + 延迟校准）→ K歌式复盘 → 处方练习 → 无引导复测
+
+## 登录与个人项目
+
+首次进入要先填名字（**无密码、无手机号**），名字存 localStorage，同时作为：
+指挥端上报的身份、本机录音的归档键。首页右上角可随时「切换用户」。
+
+首页第四张卡「个人项目」是本机录音库：每次跟唱结束自动在这台设备上留一份录音，
+可试听 / 导出 / 删除 / 清空。这些录音**从不上传**——要给指挥听，仍需在「练习反馈」
+页单独点「提交给指挥」。存储走 IndexedDB（Blob 进不了 localStorage），每人保留
+最近 60 遍、上限 400MB，超出后自动删最旧的；隐私模式下浏览器禁用 IDB，页面会
+显示提示并降级，主训练流程不受影响。
 
 ## 谱子扫描（OMR 辅助导入）
 
