@@ -23,6 +23,8 @@ import { gameKindFor } from './practice/rhythm-game';
 import { closeGame, runRhythmGame } from './practice/game-view';
 import { MouthCoach, type MouthState } from './ui/mouth-coach';
 import { initHarmonyView } from './harmony/harmony-view';
+import { saveTake } from './profile/recordings-store';
+import { initProfileView, releaseProfileAudio, renderProfile } from './profile/profile-view';
 import { MicPitchSource } from './pitch/mic-source';
 import { PlaybackEngine, beatToSeconds } from './vendor/sing-attune/engine';
 import { SoundfontLoader } from './vendor/sing-attune/soundfont';
@@ -364,6 +366,7 @@ function renderTakeReview(frames: SessionFrame[], entries: EntryResult[], record
     : null;
 
   // 本次成绩留档：分步面板按需重绘（画布在隐藏的面板里量不到宽度）
+  lastTakeSeq = takeSeq; // 这份成绩属于第几遍——录音存档要拿它核对
   lastTake = {
     frames,
     summary: {
@@ -1246,7 +1249,15 @@ let takeFeatureFrames: FeatureFrame[] = [];
 /** 最近一次跟唱的录音（内存暂存，等用户决定是否提交） */
 let lastTakeAudio: { blob: Blob; mime: string; durationS: number; startedAt: number } | null = null;
 
+/**
+ * 本遍编号：录音的 onstop 是异步的，回来时要确认"复盘算的是不是同一遍"
+ * ——唱太短没出复盘时，直接读 lastTake 会把上一遍的命中率贴到这一遍上。
+ */
+let takeSeq = 0;
+let lastTakeSeq = -1;
+
 function startTakeAudioCapture(): void {
+  takeSeq += 1;
   const stream = mic.mediaStream;
   if (!stream || typeof MediaRecorder === 'undefined') return;
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
@@ -1267,6 +1278,7 @@ function stopTakeAudioCapture(): void {
   if (!takeRecorder) return;
   const recorder = takeRecorder;
   const durationS = Math.round((performance.now() - takeRecStartMs) / 1000);
+  const seq = takeSeq; // 关掉录音的这一刻锁定编号（下面的 onstop 是异步的）
   takeRecorder = null;
   recorder.onstop = () => {
     if (takeChunks.length === 0) return;
@@ -1276,6 +1288,21 @@ function stopTakeAudioCapture(): void {
     if (blob.size < 20_000) return; // 不到一两秒的误触不留
     lastTakeAudio = { blob, mime, durationS, startedAt: Date.now() };
     updateRecordingRow();
+    // 本机留档（个人项目页）：不经过服务端，纯本地缓存。失败不打断练习。
+    const member = currentMember();
+    if (member === '') return; // 没填名字就没有归属，不留档
+    void saveTake({
+      member,
+      piece: model?.title ?? '',
+      part: selectedPart,
+      guideLevel: takeGuideLevel,
+      durationS,
+      size: blob.size,
+      mime,
+      at: Date.now(),
+      // 命中率只在"复盘确实是这一遍算的"时候才贴，否则诚实留空
+      within50Pct: lastTakeSeq === seq ? (lastTake?.summary.within50Pct ?? null) : null,
+    }, blob).catch((err) => console.warn('[profile] 本机录音存档失败', err));
   };
   try { recorder.stop(); } catch { /* 已停 */ }
 }
@@ -1961,12 +1988,31 @@ $('transpose-clear-btn').addEventListener('click', () => {
   setTranspose(0);
 });
 
-// ── 指挥端热力图 ──────────────────────────────────────────────────────────────
+// ── 登录名（本机录音归档 + 指挥端上报共用同一个名字）──────────────────────────
+// 没有账号体系：名字就是身份。存 localStorage，个人项目页按它过滤本机录音，
+// 指挥端上报也用它——两处用同一个 key，改名字不会出现"成绩和录音对不上"。
+const MEMBER_KEY = 'partmate.member-name';
 const nameInput = $<HTMLInputElement>('member-name');
-nameInput.value = localStorage.getItem('partmate.member-name') ?? '';
-nameInput.addEventListener('input', () => {
-  localStorage.setItem('partmate.member-name', nameInput.value.trim());
-});
+
+function currentMember(): string {
+  return (localStorage.getItem(MEMBER_KEY) ?? '').trim();
+}
+
+/** 写入登录名，并把首页胶囊与练习设置里的输入框一起对齐。 */
+function setMember(name: string): void {
+  const clean = name.trim().slice(0, 40);
+  localStorage.setItem(MEMBER_KEY, clean);
+  if (nameInput.value !== clean) nameInput.value = clean;
+  $('home-user').hidden = clean === '';
+  $('home-user-name').textContent = clean;
+  $('home-user-avatar').textContent = clean.slice(0, 1);
+}
+
+setMember(currentMember());
+// 练习设置里改名字 = 改登录名（同一件事，不再是两个概念）
+nameInput.addEventListener('input', () => setMember(nameInput.value));
+
+// ── 指挥端热力图 ──────────────────────────────────────────────────────────────
 
 // ── 双端路由（团员端 / 指挥端独立页面，哈希切换）──────────────────────────────
 interface PieceInfo { pieceTitle: string; memberCount: number; maxMeasure: number }
@@ -2060,19 +2106,28 @@ function refreshConductorHeatmap(): void {
   });
 }
 
-type ViewName = 'home' | 'practice' | 'conductor' | 'harmony';
+type ViewName = 'home' | 'practice' | 'conductor' | 'harmony' | 'profile';
 
 function showView(view: ViewName): void {
+  $('view-login').hidden = true;
+  $('tour-btn').hidden = false; // 登录页收起过它
   $('view-home').hidden = view !== 'home';
   $('view-practice').hidden = view !== 'practice';
   $('view-conductor').hidden = view !== 'conductor';
   $('view-harmony').hidden = view !== 'harmony';
+  $('view-profile').hidden = view !== 'profile';
   if (view !== 'practice') stop(); // 离开练习页就别继续放音频了
+  if (view !== 'profile') releaseProfileAudio(); // 录音的 objectURL 几 MB 一条，走了就还回去
   if (view === 'conductor') void loadConductorPage();
+  if (view === 'profile') void renderProfile(currentMember());
   if (view === 'practice') applyPendingScoreRender(); // 隐藏时排版的谱面宽度是错的
   const hash = view === 'home' ? '' : `#${view}`;
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + hash);
-  currentTour = view === 'practice' ? 'member' : view === 'conductor' ? 'conductor' : 'home';
+  currentTour = view === 'practice'
+    ? 'member'
+    : view === 'conductor'
+      ? 'conductor'
+      : view === 'profile' ? 'profile' : 'home';
   endTour(false); // 换页先收掉上一页的引导，别指着已经藏起来的元素
   // 首次进这一页自动放一遍（看过就不再打扰）；等面板显示出来再量位置
   window.setTimeout(() => startTour(currentTour), 260);
@@ -2085,13 +2140,47 @@ $('tour-btn').addEventListener('click', () => startTour(currentTour, true));
 $('home-student').addEventListener('click', () => showView('practice'));
 $('home-conductor').addEventListener('click', () => showView('conductor'));
 $('home-harmony').addEventListener('click', () => showView('harmony'));
+$('home-profile').addEventListener('click', () => showView('profile'));
+$('profile-back').addEventListener('click', () => showView('home'));
+$('home-switch-user').addEventListener('click', () => showLogin(currentMember()));
+initProfileView(currentMember);
 $('harmony-back').addEventListener('click', () => showView('home'));
 initHarmonyView(ctx); // 和声工坊：多轨播放器与本页共用一个 AudioContext
 $('back-home').addEventListener('click', () => showView('home'));
 $('side-home').addEventListener('click', () => showView('home'));
 $('piece-select').addEventListener('change', refreshConductorHeatmap);
 $('conductor-refresh').addEventListener('click', () => { void loadConductorPage(); });
-if (['#conductor', '#practice', '#harmony'].includes(location.hash)) {
+// ── 登录闸门（没有账号体系：填个名字就进）──────────────────────────────────────
+/** 登录页也是一个视图：其余视图全收起来，免得背后还在放音频。 */
+function showLogin(prefill = ''): void {
+  stop();
+  releaseProfileAudio();
+  for (const v of ['home', 'practice', 'conductor', 'harmony', 'profile']) $(`view-${v}`).hidden = true;
+  $('view-login').hidden = false;
+  $('tour-btn').hidden = true; // 登录页没有可引导的东西
+  $('login-error').hidden = true;
+  const input = $<HTMLInputElement>('login-name');
+  input.value = prefill;
+  endTour(false); // 别指着已经收起来的元素
+  window.setTimeout(() => input.focus(), 60);
+}
+
+$('login-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $<HTMLInputElement>('login-name').value.trim();
+  if (name === '') {
+    $('login-error').hidden = false;
+    $('login-error').textContent = '请输入名字——它用来归档你的录音与成绩。';
+    return;
+  }
+  setMember(name);
+  showView('home');
+});
+
+const HASH_VIEWS = ['#conductor', '#practice', '#harmony', '#profile'];
+if (currentMember() === '') {
+  showLogin(); // 首次访问：先登录，登录完落在首页
+} else if (HASH_VIEWS.includes(location.hash)) {
   showView(location.hash.slice(1) as ViewName);
 } else {
   // 首屏落在首页：showView 没被调用过，首次访问的引导要在这里起
