@@ -1,25 +1,27 @@
 /**
- * 和声工坊（#harmony）——把 harmony pipeline 接进 PartMate。
+ * 和声工坊（#harmony）——对接 /harmony/ 后端（FastAPI，nginx 子路径反代）。
  *
- * 两个项目本来是一件事的两头：PartMate 判"你唱得对不对"，harmony 生成"该唱什么"。
- * 这一页做的事：给一条主唱干声 → 自动配三声部和声 → 多轨试听 + 看编排。
- *
- * **后端暂缓**（按要求先不做）：/api/harmony 还不存在，所以这一页现在只有
- * 前端与多轨试听内核；探测不到接口就直说"后端还没接"，不假装在跑。
- * 接后端时只需实现三个接口：status / 提交作业 / 取作业与产物文件。
- * 这一页也不会拿生成的和声去改任何评分。
+ * 流程：上传整首歌 → 分析（分离/转谱/编排预演）→ 导演面板（用户逐段定
+ * 声部/唱法/方向/回声/加厚，或让 LLM 出一版带理由的方案再改）→ 提交制作
+ * （按指令重排 → AI 换声 → 混音）→ 多轨试听 + 编排可视化。
+ * 生成结果不参与任何评分。
  */
 import { MultiTrackPlayer, type TrackSpec } from './multitrack';
 import { intervalName, summarizePlan, type PlanVoice } from './plan';
 
-interface HarmonyResult {
-  jobId: string;
-  tracks: { id: string; label: string; url: string }[];
-  plan: PlanVoice[];
-  /** 服务端算出的时长（秒），用于覆盖率分母 */
-  durationSec?: number;
-  key?: string;
-  preset?: string;
+const API = '/harmony/api';
+
+interface DirRow {
+  start: number;
+  end: number;
+  name?: string;
+  voices: number;
+  h1: string;
+  h2: string;
+  direction: string;
+  echo: boolean;
+  double: boolean;
+  why?: string;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -30,24 +32,21 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
 
 let player: MultiTrackPlayer | null = null;
 let uiTimer: ReturnType<typeof setInterval> | null = null;
+let audioCtx: AudioContext;
 
-/** 服务可用性：拿不到就说不可用，别让用户点了半天没反应 */
-async function checkService(): Promise<{ ok: boolean; reason?: string }> {
+async function checkService(): Promise<boolean> {
   try {
-    const res = await fetch('/api/harmony/status');
-    // 后端还没做，未知 /api 路径的回应是 404 还是 500 对用户没意义——一律当作"没接"
-    if (!res.ok) return { ok: false, reason: '后端还没接' };
-    const data = await res.json() as { available: boolean; reason?: string };
-    return { ok: data.available, reason: data.reason };
+    const res = await fetch(`${API}/status`);
+    return res.ok;
   } catch {
-    return { ok: false, reason: '后端还没接' };
+    return false;
   }
 }
 
 export function initHarmonyView(ctx: AudioContext): void {
+  audioCtx = ctx;
   void refreshService();
-
-  $('harmony-run').addEventListener('click', () => { void runJob(ctx); });
+  $('harmony-run').addEventListener('click', () => { void runJob(); });
   $('harmony-play').addEventListener('click', () => {
     if (!player) return;
     if (player.isPlaying) player.pause();
@@ -61,83 +60,148 @@ export function initHarmonyView(ctx: AudioContext): void {
 }
 
 async function refreshService(): Promise<void> {
-  const { ok, reason } = await checkService();
+  const ok = await checkService();
   const box = $('harmony-service');
   box.hidden = ok;
-  if (!ok) {
-    box.textContent = reason === '后端还没接'
-      ? '和声生成的后端还没接上——这一页的界面与多轨试听内核已经就绪，接上 harmony pipeline 后即可生成。'
-      : `和声生成暂时不可用：${reason ?? '未知原因'}。`;
-  }
+  if (!ok) box.textContent = '和声服务暂时不可用，请稍后再试。';
   $<HTMLButtonElement>('harmony-run').disabled = !ok;
 }
 
-function setStatus(text: string): void {
-  $('harmony-status').textContent = text;
-}
+const setStatus = (text: string): void => { $('harmony-status').textContent = text; };
 
-async function runJob(ctx: AudioContext): Promise<void> {
-  const input = $<HTMLInputElement>('harmony-file');
-  const file = input.files?.[0];
-  if (!file) {
-    setStatus('先选一条主唱干声（越干净越好——伴奏会让转谱整段错）');
-    return;
-  }
-  const key = $<HTMLInputElement>('harmony-key').value.trim() || 'auto';
-  const preset = $<HTMLSelectElement>('harmony-preset').value;
-  const humanize = $<HTMLInputElement>('harmony-humanize').checked;
-
+async function runJob(): Promise<void> {
+  const file = $<HTMLInputElement>('harmony-file').files?.[0];
+  if (!file) { setStatus('先选一首歌（整首即可，自动分离人声）'); return; }
+  if (file.size > 60 * 1024 * 1024) { setStatus('文件超过 60MB'); return; }
   setStatus('上传中…');
   $<HTMLButtonElement>('harmony-run').disabled = true;
   try {
-    const res = await fetch(`/api/harmony?key=${encodeURIComponent(key)}&preset=${encodeURIComponent(preset)}&humanize=${humanize ? 1 : 0}`, {
-      method: 'POST',
-      headers: { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name) },
-      body: file,
-    });
-    if (!res.ok) throw new Error(`服务返回 ${res.status}：${(await res.text()).slice(0, 200)}`);
-    const { jobId } = await res.json() as { jobId: string };
-    // 轮询：整轨移调按 pipeline 的说法是每个半音数一次全轨渲染，几分钟很正常，
-    // 同步等必然被 Cloudflare 的 ~100s 代理超时掐掉（OMR 就是这么踩过的）
-    const result = await pollJob(jobId);
-    setStatus(`生成完成（调性 ${result.key ?? key} · ${result.preset ?? preset}）——正在加载音轨`);
-    await showResult(ctx, result);
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`${API}/upload`, { method: 'POST', body: fd });
+    if (!res.ok) throw new Error(`上传失败 ${res.status}`);
+    const { job } = await res.json() as { job: string };
+    await poll(job);
   } catch (err) {
-    setStatus(`生成失败：${err instanceof Error ? err.message : String(err)}`);
-  } finally {
-    void refreshService();
+    setStatus(`失败：${err instanceof Error ? err.message : String(err)}`);
+    $<HTMLButtonElement>('harmony-run').disabled = false;
   }
 }
 
-/** 轮询作业到出结果；每 3 秒问一次，报进度让用户知道还在跑。 */
-async function pollJob(jobId: string): Promise<HarmonyResult> {
+/** 轮询状态机：analyzing → awaiting（导演）→ producing → done */
+async function poll(job: string): Promise<void> {
   const startedAt = Date.now();
   for (;;) {
     await new Promise((r) => setTimeout(r, 3000));
-    const res = await fetch(`/api/harmony/job?id=${encodeURIComponent(jobId)}`);
-    if (!res.ok) throw new Error(`查作业失败：${res.status}`);
-    const job = await res.json() as HarmonyResult & { status: string; error?: string; queued?: number };
+    const res = await fetch(`${API}/job/${job}`);
+    if (!res.ok) throw new Error(`查作业失败 ${res.status}`);
+    const j = await res.json() as { state: string; stage?: number; total?: number; label?: string };
     const mins = ((Date.now() - startedAt) / 60000).toFixed(1);
-    if (job.status === 'done') return job;
-    if (job.status === 'error') throw new Error(job.error ?? '未知错误');
-    setStatus(job.status === 'queued'
-      ? `排队中（前面还有 ${job.queued ?? 0} 个）…已等 ${mins} 分钟`
-      : `正在配和声…已跑 ${mins} 分钟（整轨移调较慢，可以先去做别的）`);
+    if (j.state === 'analyzing') setStatus(`分析中：${j.label ?? ''}（${mins} 分钟）`);
+    else if (j.state === 'producing') setStatus(`制作中：${j.label ?? ''}（${mins} 分钟）`);
+    else if (j.state === 'awaiting') { setStatus('分析完成——请导演你的和声'); await showDirector(job); return; }
+    else if (j.state === 'done') { setStatus('制作完成——加载音轨'); await showResult(job); return; }
+    else if (j.state === 'failed') throw new Error('处理失败，请换一首歌试试');
   }
 }
 
-async function showResult(ctx: AudioContext, result: HarmonyResult): Promise<void> {
+// ---------- 导演面板 ----------
+
+const STYLES: Record<string, string> = { full: '整句', tails: '句尾', off: '关' };
+const DIRS: Record<string, string> = { below: '下方', above: '上方', mixed: '混合' };
+
+function rowEl(r: DirRow): HTMLElement {
+  const div = document.createElement('div');
+  div.className = 'hm-dir-row';
+  div.dataset.s = String(r.start);
+  div.dataset.e = String(r.end);
+  const sel = (opts: string[], val: string | number, labels?: Record<string, string>): string =>
+    `<select>${opts.map((o) => `<option value="${o}"${String(o) === String(val) ? ' selected' : ''}>${labels?.[o] ?? o}</option>`).join('')}</select>`;
+  div.innerHTML = `
+    <b>${Math.round(r.start)}–${Math.round(r.end)}s</b>
+    <label>声部 ${sel(['0', '1', '2', '3'], r.voices)}</label>
+    <label>高声部 ${sel(Object.keys(STYLES), r.h1, STYLES)}</label>
+    <label>低声部 ${sel(Object.keys(STYLES), r.h2, STYLES)}</label>
+    <label>方向 ${sel(Object.keys(DIRS), r.direction, DIRS)}</label>
+    <label><input type="checkbox" ${r.echo ? 'checked' : ''}> 回声</label>
+    <label><input type="checkbox" ${r.double ? 'checked' : ''}> 加厚</label>`;
+  if (r.why) {   // LLM 文本是不可信内容，textContent 挂载防 XSS
+    const why = document.createElement('p');
+    why.className = 'hm-why';
+    why.textContent = `💡 ${r.why}`;
+    div.append(why);
+  }
+  return div;
+}
+
+async function showDirector(job: string): Promise<void> {
+  const card = $('harmony-direct');
+  card.hidden = false;
+  const rowsBox = $('harmony-direct-rows');
+  const res = await fetch(`${API}/job/${job}/direction`);
+  const { sections } = await res.json() as { sections: DirRow[] };
+  render(sections);
+
+  function render(rows: DirRow[]): void {
+    rowsBox.innerHTML = '';
+    for (const r of rows) rowsBox.append(rowEl(r));
+  }
+
+  const aiBtn = $<HTMLButtonElement>('harmony-ai');
+  const goBtn = $<HTMLButtonElement>('harmony-produce');
+  aiBtn.onclick = async (): Promise<void> => {
+    aiBtn.disabled = true;
+    aiBtn.textContent = 'AI 思考中…';
+    try {
+      const r = await fetch(`${API}/job/${job}/ai`, { method: 'POST' });
+      if (!r.ok) throw new Error(String(r.status));
+      render(((await r.json()) as { sections: DirRow[] }).sections);
+    } catch {
+      setStatus('AI 导演失败，可以手工编排或重试');
+    } finally {
+      aiBtn.disabled = false;
+      aiBtn.textContent = '✨ AI 导演一版';
+    }
+  };
+  goBtn.onclick = async (): Promise<void> => {
+    goBtn.disabled = true;
+    const rows = [...rowsBox.querySelectorAll<HTMLElement>('.hm-dir-row')].map((el) => {
+      const sels = el.querySelectorAll('select');
+      const cbs = el.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+      return {
+        start: Number(el.dataset.s), end: Number(el.dataset.e),
+        voices: Number(sels[0].value), h1: sels[1].value, h2: sels[2].value,
+        direction: sels[3].value, echo: cbs[0].checked, double: cbs[1].checked,
+      };
+    });
+    await fetch(`${API}/job/${job}/produce`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sections: rows }),
+    });
+    card.hidden = true;
+    goBtn.disabled = false;
+    void poll(job);
+  };
+}
+
+// ---------- 结果 ----------
+
+async function showResult(job: string): Promise<void> {
   $('harmony-result').hidden = false;
-  player = new MultiTrackPlayer(ctx, renderTransport);
-  const specs: TrackSpec[] = result.tracks.map((t) => ({
-    ...t,
-    // MIX 默认开着听整体，单声部默认小一点，避免一上来糊成一团
-    gain: t.id === 'MIX' ? 0.9 : 0.7,
-  }));
+  $<HTMLButtonElement>('harmony-run').disabled = false;
+  player = new MultiTrackPlayer(audioCtx, renderTransport);
+  const specs: TrackSpec[] = [
+    { id: 'MIX', label: '总混音', url: `${API}/job/${job}/mix`, gain: 0.9 },
+    { id: 'BGV', label: '纯和声', url: `${API}/job/${job}/bgv`, gain: 0.7 },
+  ];
   await player.load(specs, (done, total) => setStatus(`加载音轨 ${done}/${total}…`));
-  setStatus(`共 ${result.tracks.length} 条音轨，${player.duration.toFixed(1)} 秒`);
+  setStatus(`完成，${player.duration.toFixed(1)} 秒`);
   renderTracks();
-  renderPlan(result.plan, result.durationSec ?? player.duration);
+  try {
+    const res = await fetch(`${API}/job/${job}/plan`);
+    if (res.ok) renderPlan((await res.json()) as PlanVoice[], player.duration);
+  } catch { /* 编排卡拿不到就不显示 */ }
   if (uiTimer === null) uiTimer = setInterval(renderTransport, 200);
 }
 
@@ -149,7 +213,6 @@ function renderTransport(): void {
   $('harmony-time').textContent = `${fmt(pos)} / ${fmt(dur)}`;
   const seek = $<HTMLInputElement>('harmony-seek');
   if (document.activeElement !== seek && dur > 0) seek.value = String(Math.round((pos / dur) * 1000));
-  // 各轨的按钮状态跟着走（独听时其他轨变灰）
   const anySolo = player.list.some((t) => t.soloed);
   for (const t of player.list) {
     const row = document.getElementById(`hm-track-${t.id}`);
@@ -206,14 +269,11 @@ function renderTracks(): void {
   renderTransport();
 }
 
-/** 编排卡：覆盖率 + 音程分布 + 时间轴条——README 自检表看的就是这两项 */
+/** 编排卡：覆盖率 + 音程分布 + 时间轴条 */
 function renderPlan(plan: PlanVoice[], totalSec: number): void {
   const box = $('harmony-plan');
   box.innerHTML = '';
-  if (!plan || plan.length === 0) {
-    box.hidden = true;
-    return;
-  }
+  if (!plan || plan.length === 0) { box.hidden = true; return; }
   box.hidden = false;
   const { voices, totalSec: span } = summarizePlan(plan, totalSec);
   for (const v of voices) {
@@ -236,7 +296,6 @@ function renderPlan(plan: PlanVoice[], totalSec: number): void {
       const seg = document.createElement('i');
       seg.style.left = `${(s.from / span) * 100}%`;
       seg.style.width = `${Math.max(0.4, ((s.to - s.from) / span) * 100)}%`;
-      // 上方和声偏暖、下方偏冷，一眼看出这条线在主唱之上还是之下
       seg.style.background = s.semitones >= 0 ? 'var(--brass)' : 'var(--accent)';
       seg.title = `${s.from.toFixed(1)}–${s.to.toFixed(1)}s · ${intervalName(s.semitones)}`;
       strip.append(seg);

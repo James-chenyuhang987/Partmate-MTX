@@ -1300,3 +1300,10 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* 和声工坊 · 导演面板 */
+.hm-dir-row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center;
+  padding: 0.45rem 0.6rem; border-radius: 8px; background: color-mix(in srgb, var(--ink, #223) 6%, transparent); margin-bottom: 0.4rem; font-size: 0.85rem; }
+.hm-dir-row > b { min-width: 5.5em; font-variant-numeric: tabular-nums; }
+.hm-dir-row label { display: inline-flex; align-items: center; gap: 0.25rem; }
+.hm-why { flex-basis: 100%; margin: 0.15rem 0 0; font-size: 0.78rem; opacity: 0.75; font-style: italic; }

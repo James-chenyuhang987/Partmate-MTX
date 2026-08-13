@@ -371,8 +371,8 @@
             <p class="sec-kicker">和声工坊</p>
             <h2 class="sec-title">自动配和声，多轨试听</h2>
             <p class="sec-lead">
-              转谱 → 编排（调内三度 / 六度，带段落与和弦规则）→ 移调渲染 → BGV 处理链。
-              产出主唱、三个和声声部、和声总线与总混音，可逐轨开关试听。生成结果不参与任何评分。
+              上传整首歌（自动分离人声）→ 分析编排 → 你来导演每段和声（或让 AI 导演）→
+              AI 演唱制作。产出总混音与纯和声轨，可逐轨试听。生成结果不参与任何评分。
             </p>
           </div>
 
@@ -381,24 +381,21 @@
           <div class="card">
             <h2>输入</h2>
             <div class="row">
-              <label class="scan-label" title="主唱干声（越干净越好——带伴奏会让转谱整段错）">
-                选择主唱干声 <input type="file" id="harmony-file" accept="audio/*" hidden />
+              <label class="scan-label" title="整首歌即可，自动分离人声；调性、和弦、段落全自动检测">
+                选择歌曲 <input type="file" id="harmony-file" accept="audio/*" hidden />
               </label>
-              <label title="留空或 auto 自动检测；也可手填如 F#m / Cmaj">调性
-                <input type="text" id="harmony-key" placeholder="auto" style="width:6em" />
-              </label>
-              <label title="声部数量与音程组合">编排
-                <select id="harmony-preset">
-                  <option value="rich" selected>rich（三声部）</option>
-                  <option value="full">full（三声部 + 段落规则）</option>
-                  <option value="simple">simple（单条三度）</option>
-                </select>
-              </label>
-              <label title="给起音与音准加一点人为的不齐，减轻复制人感">
-                <input type="checkbox" id="harmony-humanize" checked /> 人性化
-              </label>
-              <button id="harmony-run" class="primary">生成和声</button>
+              <button id="harmony-run" class="primary">开始分析</button>
               <span id="harmony-status"></span>
+            </div>
+          </div>
+
+          <div class="card" id="harmony-direct" hidden>
+            <h2>🎬 导演面板</h2>
+            <p class="hint">分析完成。每段和声怎么唱由你定——也可以让 AI 先出一版方案再改，最后提交制作。</p>
+            <div id="harmony-direct-rows"></div>
+            <div class="row">
+              <button id="harmony-ai" class="ghost">✨ AI 导演一版</button>
+              <button id="harmony-produce" class="primary">开始制作</button>
             </div>
           </div>
 
