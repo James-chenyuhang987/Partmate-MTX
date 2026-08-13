@@ -40,10 +40,20 @@ echo "== 4/6 参考音色 =="
 if [ -z "$REF" ]; then
   REF="$OUT/ref_self.wav"
   [ -f "$REF" ] || $AUDIO - "$VOC" "$REF" <<'EOF'
-import sys, librosa, soundfile as sf
+import sys, librosa, numpy as np, soundfile as sf
 y, sr = librosa.load(sys.argv[1], sr=44100, mono=True)
 rms = librosa.feature.rms(y=y, frame_length=4096, hop_length=sr)[0]
-w = 20; best = max(range(len(rms)-w), key=lambda i: rms[i:i+w].mean())
+w = 20
+# 软参考: 中等能量的稳定演唱段, 不选最响的嘶吼段 (SVC 会学参考的用力程度)
+lo, hi = np.percentile(rms[rms > 0.01], [35, 60])
+best, score = 0, 1e9
+for i in range(len(rms) - w):
+    win = rms[i:i+w]
+    if (win > 0.01).mean() < 0.8: continue
+    med = np.median(win)
+    if not (lo <= med <= hi): continue
+    s_ = np.std(win) / med
+    if s_ < score: score, best = s_, i
 sf.write(sys.argv[2], y[best*sr:(best+w)*sr], sr)
 EOF
 fi
