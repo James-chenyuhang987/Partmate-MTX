@@ -1649,7 +1649,7 @@ $<HTMLInputElement>('file-input').addEventListener('change', (e) => {
   if (file) void loadScore(file).catch((err) => { $('status').textContent = `加载失败：${err}`; });
 });
 $('sample-btn').addEventListener('click', () => {
-  void loadScore('/scores/sample-satb.musicxml').catch((err) => { $('status').textContent = `加载失败：${err}`; });
+  void loadScore('/scores/jasmine-satb.musicxml').catch((err) => { $('status').textContent = `加载失败：${err}`; });
 });
 
 // ── OMR 扫描导入 / 导出 ───────────────────────────────────────────────────────
@@ -2239,8 +2239,8 @@ function updateTaskCard(): void {
   const start = $<HTMLButtonElement>('task-start');
   if (!model) {
     $('task-title').textContent = '还没有加载曲目';
-    $('task-meta').textContent = '加载示例，或导入 MusicXML / 扫描纸谱';
-    start.textContent = '加载示例曲目 ›';
+    $('task-meta').textContent = '加载《茉莉花》示例，或导入 MusicXML / 扫描纸谱';
+    start.textContent = '加载《茉莉花》 ›';
   } else {
     $('task-title').textContent = model.title || '未命名曲目';
     $('task-meta').textContent =
