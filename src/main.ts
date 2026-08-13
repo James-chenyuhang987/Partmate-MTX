@@ -943,14 +943,74 @@ function updateMouthUI(s: MouthState): void {
   hint.dataset.level = s.level;
 }
 
-/** 浮窗开关：开着摄像头就浮到角落（唱歌时眼睛在谱面上，埋在设置卡里等于看不见） */
+/** 谱面右侧让出多宽给浮窗（与 CSS 的 #score.with-cam 一致；改一处必须改另一处） */
+const CAM_GUTTER_PX = 292;
+/** 浮窗宽度（与 CSS 的 .beside-score width 一致） */
+const CAM_WIDTH_PX = 276;
+/** 窄于这个宽度就不贴谱面了——谱子本身都不够宽，让出一条会挤成条 */
+const CAM_BESIDE_MIN_WIDTH = 1000;
+
+/**
+ * 浮窗开关：开着摄像头就浮到谱面右边（唱歌时眼睛在谱面上，埋在设置卡里等于看不见）。
+ *
+ * 贴谱面靠 JS 给坐标——CSS 没法把一个元素对齐到另一个元素，而浮窗又不能搬进
+ * 谱面容器里（挪动 <video> 在部分浏览器会中断视频流）。
+ * 同时给谱面加 with-cam 让出一条空档，浮窗落在空档里，不盖音符。
+ */
 function setMouthFloating(on: boolean): void {
-  $('mouth-panel').classList.toggle('floating', on);
-  $('mouth-panel').classList.remove('collapsed');
+  const panel = $('mouth-panel');
+  panel.classList.toggle('floating', on);
+  panel.classList.remove('collapsed');
   $('mouth-stub').hidden = !on;
   $('mouth-collapse').hidden = !on;
   $('mouth-collapse').textContent = '收起画面';
+
+  const beside = on && window.innerWidth >= CAM_BESIDE_MIN_WIDTH;
+  panel.classList.toggle('beside-score', beside);
+  $('score').classList.toggle('with-cam', beside);
+  // 谱面宽度变了：OSMD 按容器宽度断行，必须重排，否则右边一截被空档吃掉
+  if (renderer?.loaded) {
+    renderer.osmd.render();
+    dimOtherParts(renderer.osmd, selectedPart);
+  }
+  if (beside) placeMouthBesideScore();
+  else {
+    panel.style.top = '';
+    panel.style.left = '';
+  }
+  $('mouth-stub').textContent = beside
+    ? '📹 摄像头口型教练已贴在谱面右侧——唱歌时眼睛在谱面上也看得见。'
+    : '📹 摄像头口型教练已浮在屏幕角落——唱歌时眼睛在谱面上也看得见。';
 }
+
+/**
+ * 把浮窗放到谱面右侧的空档里，跟着滚动走。
+ *
+ * 坐标取**变窄之后**的谱面右边缘 + 一点间距——谱面已经让出了 CAM_GUTTER_PX，
+ * 所以这里直接贴它的右边就落在空档里。（最早写成 right − gutter，等于把浮窗
+ * 又压回谱面身上，音符全被盖住。）
+ */
+function placeMouthBesideScore(): void {
+  const panel = $('mouth-panel');
+  if (!panel.classList.contains('beside-score')) return;
+  const r = $('score').getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
+  const width = box.width || CAM_WIDTH_PX;
+  // 按浮窗**实际高度**夹取，别用估值——画面展开与收起时高度差一大截，
+  // 用固定 220px 估高会让展开态的下半截掉到视口外面
+  const height = box.height || 300;
+  const top = Math.max(8, Math.min(r.top + 8, window.innerHeight - height - 8));
+  panel.style.top = `${top}px`;
+  // 谱面已让出 CAM_GUTTER_PX，贴它的右缘就落在空档里；空档不够宽时退到视口右边
+  const gutterLeft = Math.min(r.right + (CAM_GUTTER_PX - width) / 2, window.innerWidth - width - 8);
+  panel.style.left = `${Math.round(Math.max(8, gutterLeft))}px`;
+}
+
+window.addEventListener('scroll', placeMouthBesideScore, true);
+window.addEventListener('resize', () => {
+  // 视口变化可能跨过"够不够宽贴谱面"的界线，重算一次
+  if ($('mouth-panel').classList.contains('floating')) setMouthFloating(true);
+});
 
 $('mouth-collapse').addEventListener('click', () => {
   const collapsed = $('mouth-panel').classList.toggle('collapsed');
@@ -991,8 +1051,10 @@ $('mouth-toggle').addEventListener('click', () => {
       btn.dataset.on = '1';
     } catch {
       mouthCoach = null;
-      setMouthFloating(false);
+      // 失败也要让面板浮出来——否则这句提示藏在 display:none 里，用户只会觉得点了没反应
+      setMouthFloating(true);
       $('mouth-hint').textContent = '拿不到摄像头（没授权或设备被占用），摄像头口型教练已停用';
+      $('mouth-hint').dataset.level = 'high';
       $('mouth-body').hidden = false;
     }
   })();

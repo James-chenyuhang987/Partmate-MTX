@@ -212,24 +212,7 @@
               <div id="mixer"></div>
             </div>
             <p id="mouth-stub" class="hint" hidden>📹 摄像头口型教练已浮在屏幕角落——唱歌时眼睛在谱面上也看得见。</p>
-            <div id="mouth-panel">
-              <h3>摄像头口型教练
-                <button id="mouth-collapse" class="ghost-btn" hidden title="只留提示文字，收起画面">收起画面</button>
-                <button id="mouth-toggle" class="ghost-btn" title="开启后画面只在本机处理，不上传、不留档">开启摄像头</button>
-              </h3>
-              <div id="mouth-body" hidden>
-                <div id="mouth-stage">
-                  <video id="mouth-video" muted playsinline></video>
-                  <div class="mouth-guide"><i class="mg-face"></i><i class="mg-mouth"></i></div>
-                </div>
-                <div class="mouth-bar" title="口部区域的暗像素占比，越大代表嘴张得越开">
-                  <div id="mouth-fill"></div>
-                  <i id="mouth-target"></i>
-                </div>
-                <p id="mouth-hint" class="mouth-hint">摄像头启动中…</p>
-                <p class="mouth-note">仅作镜子用：亮度启发式受光线与角度影响大，不计入任何评分。画面不离开这台设备。</p>
-              </div>
-            </div>
+            
           </div>
 
           <p class="tip-card">
@@ -450,6 +433,27 @@
         <button id="scan-hint-cancel" class="ghost">取消导入</button>
       </div>
     </div>
+
+    <!-- 摄像头口型教练：放在 body 层级——卡片有 backdrop-filter，
+         那会给 position:fixed 造出新的包含块，嵌在卡片里的浮窗会被钉在卡片上 -->
+    <div id="mouth-panel">
+              <h3>摄像头口型教练
+                <button id="mouth-collapse" class="ghost-btn" hidden title="只留提示文字，收起画面">收起画面</button>
+                <button id="mouth-toggle" class="ghost-btn" title="开启后画面只在本机处理，不上传、不留档">开启摄像头</button>
+              </h3>
+              <div id="mouth-body" hidden>
+                <div id="mouth-stage">
+                  <video id="mouth-video" muted playsinline></video>
+                  <div class="mouth-guide"><i class="mg-face"></i><i class="mg-mouth"></i></div>
+                </div>
+                <div class="mouth-bar" title="口部区域的暗像素占比，越大代表嘴张得越开">
+                  <div id="mouth-fill"></div>
+                  <i id="mouth-target"></i>
+                </div>
+                <p id="mouth-hint" class="mouth-hint">摄像头启动中…</p>
+                <p class="mouth-note">仅作镜子用：亮度启发式受光线与角度影响大，不计入任何评分。画面不离开这台设备。</p>
+              </div>
+            </div>
 
     <button id="tour-btn" title="重看当前页面的新手引导">◔ 新手指南</button>
 

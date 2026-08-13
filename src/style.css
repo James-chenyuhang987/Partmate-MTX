@@ -575,6 +575,11 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 #live-note { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 
 /* 谱面：暗色琴桌上摊开的一页白纸（OSMD 画黑色符头，底必须是纸） */
+/* 开着摄像头时谱面右侧让出一条：浮窗贴在这条空档里，不盖住音符。
+   用 width 而不是 padding-right——OSMD 按 clientWidth 排版，而 clientWidth
+   是**含 padding** 的，加内距谱面根本不会变窄（试过，音符照旧伸到浮窗底下）。
+   宽度变了必须重排一次谱面（OSMD 按容器宽度断行）。 */
+#score.with-cam { width: calc(100% - 292px); }
 #score {
   background: #fbfaf6;
   border: 1px solid var(--border);
@@ -1171,6 +1176,10 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .game-counter { margin: 0.2rem 0 0; text-align: center; font-size: 0.78rem; color: var(--muted-fg); font-family: var(--font-data); }
 
 /* ── 摄像头口型教练（画面）───────────────────────────────────────────────────── */
+/* 面板挂在 body 层级（见 index.html 的注释：卡片的 backdrop-filter 会给
+   position:fixed 造包含块）。没开摄像头时整块不存在，别在页面上松散地挂着。 */
+#mouth-panel { display: none; }
+#mouth-panel.floating { display: block; }
 #mouth-panel h3 { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
 /* 开着摄像头时浮到角落：唱歌时眼睛在谱面上，埋在设置卡里等于看不见。
    刻意不搬 DOM（挪动 <video> 在部分浏览器会中断流），只把面板本身改成固定定位 */
@@ -1179,6 +1188,7 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
   left: 1rem;
   bottom: 1rem;
   z-index: 55;
+  /* 贴谱面时坐标由 JS 按谱面矩形给（CSS 没法对齐到另一个元素） */
   width: min(272px, 44vw);
   padding: 0.75rem 0.85rem 0.85rem;
   background: var(--card);
@@ -1190,9 +1200,11 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 #mouth-panel.floating.collapsed #mouth-stage,
 #mouth-panel.floating.collapsed .mouth-bar,
 #mouth-panel.floating.collapsed .mouth-note { display: none; }
+#mouth-panel.floating.beside-score { bottom: auto; width: 276px; }
 @media (max-width: 720px) {
-  /* 手机上底部中间是行动栏、右下是新手指南，浮窗挪到右上免得叠在一起 */
+  /* 手机上谱面本来就窄，没有空档可让——回到角落，且避开行动栏与新手指南 */
   #mouth-panel.floating { left: auto; right: 0.6rem; top: 4.5rem; bottom: auto; width: 42vw; }
+  #score.with-cam { padding-right: 0; }
 }
 .ghost-btn {
   padding: 0.3rem 0.7rem; border-radius: var(--pill); cursor: pointer;
