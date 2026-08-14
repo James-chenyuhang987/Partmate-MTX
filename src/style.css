@@ -1456,3 +1456,34 @@ button.mini { padding: 0.15rem 0.5rem; font-size: 0.8rem; line-height: 1.2; }
 .hm-dir-row > b { min-width: 5.5em; font-variant-numeric: tabular-nums; }
 .hm-dir-row label { display: inline-flex; align-items: center; gap: 0.25rem; }
 .hm-why { flex-basis: 100%; margin: 0.15rem 0 0; font-size: 0.78rem; opacity: 0.75; font-style: italic; }
+
+/* 和声工坊 · 上传区 */
+.hm-drop {
+  border: 2px dashed rgba(238, 242, 247, 0.3); border-radius: 14px;
+  padding: 2.4rem 1.2rem; text-align: center; cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+.hm-drop:hover, .hm-drop[data-over="1"], .hm-drop:focus-visible {
+  background: rgba(238, 242, 247, 0.06); border-color: var(--accent, #7aa2ff); outline: none;
+}
+.hm-drop b { color: var(--accent, #7aa2ff); }
+.hm-drop small { display: block; margin-top: 0.5rem; opacity: 0.62; font-size: 0.8rem; }
+.hm-picked { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.hm-filename { flex: 1 1 12rem; font-weight: 600; word-break: break-all; }
+.hm-progress { margin-top: 0.8rem; }
+.hm-bar { height: 6px; border-radius: 3px; background: rgba(238, 242, 247, 0.14); overflow: hidden; }
+.hm-bar > i { display: block; height: 100%; width: 2%; background: var(--accent, #7aa2ff); transition: width 0.5s; }
+.hm-status { margin: 0.55rem 0 0; font-size: 0.85rem; opacity: 0.8; min-height: 1.2em; }
+/* round-lg 的 padding-left 是给 ▶ 做视觉居中的；⏸ 本身对称，要还原 */
+.round-lg[data-icon="pause"] { padding-left: 0; }
+
+/* 和声工坊 · 下载区 */
+.hm-downloads { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+.hm-dl {
+  flex: 1 1 12rem; display: flex; flex-direction: column; gap: .15rem;
+  padding: .7rem .95rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  text-decoration: none; color: var(--ink); background: var(--card-2); transition: border-color .18s, transform .18s;
+}
+.hm-dl:hover { border-color: var(--brass); transform: translateY(-1px); }
+.hm-dl b { font-size: .9rem; }
+.hm-dl small { font-size: .76rem; color: var(--muted-fg); }

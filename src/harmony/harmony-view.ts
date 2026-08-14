@@ -46,6 +46,7 @@ async function checkService(): Promise<boolean> {
 export function initHarmonyView(ctx: AudioContext): void {
   audioCtx = ctx;
   void refreshService();
+  initPicker();
   $('harmony-run').addEventListener('click', () => { void runJob(); });
   $('harmony-play').addEventListener('click', () => {
     if (!player) return;
@@ -69,22 +70,75 @@ async function refreshService(): Promise<void> {
 
 const setStatus = (text: string): void => { $('harmony-status').textContent = text; };
 
+/** 选文件：点击 / 拖放 / 回车都能开，选中后立刻显示文件名——没反馈是最劝退的 */
+function initPicker(): void {
+  const drop = $('harmony-drop');
+  const input = $<HTMLInputElement>('harmony-file');
+
+  drop.addEventListener('click', () => input.click());
+  drop.addEventListener('keydown', (e) => {
+    const k = (e as KeyboardEvent).key;
+    if (k === 'Enter' || k === ' ') { e.preventDefault(); input.click(); }
+  });
+  for (const type of ['dragenter', 'dragover']) {
+    drop.addEventListener(type, (e) => { e.preventDefault(); drop.dataset.over = '1'; });
+  }
+  for (const type of ['dragleave', 'dragend']) {
+    drop.addEventListener(type, () => { delete drop.dataset.over; });
+  }
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    delete drop.dataset.over;
+    const f = (e as DragEvent).dataTransfer?.files?.[0];
+    if (f) { input.files = (e as DragEvent).dataTransfer!.files; showPicked(f); }
+  });
+  input.addEventListener('change', () => {
+    const f = input.files?.[0];
+    if (f) showPicked(f);
+  });
+  $('harmony-reset').addEventListener('click', () => {
+    input.value = '';
+    $('harmony-picked').hidden = true;
+    $('harmony-drop').hidden = false;
+    setStatus('');
+  });
+}
+
+function showPicked(file: File): void {
+  const mb = file.size / 1024 / 1024;
+  $('harmony-filename').textContent = `${file.name}（${mb.toFixed(1)} MB）`;
+  $('harmony-drop').hidden = true;
+  $('harmony-picked').hidden = false;
+  setStatus(mb > 60 ? '⚠ 文件超过 60MB，请换一个' : '');
+  $<HTMLButtonElement>('harmony-run').disabled = mb > 60;
+}
+
+function setProgress(pct: number): void {
+  const box = $('harmony-progress');
+  box.hidden = pct <= 0;
+  $('harmony-bar').style.width = `${Math.max(2, Math.min(100, pct))}%`;
+}
+
 async function runJob(): Promise<void> {
   const file = $<HTMLInputElement>('harmony-file').files?.[0];
   if (!file) { setStatus('先选一首歌（整首即可，自动分离人声）'); return; }
   if (file.size > 60 * 1024 * 1024) { setStatus('文件超过 60MB'); return; }
   setStatus('上传中…');
+  setProgress(3);
   $<HTMLButtonElement>('harmony-run').disabled = true;
+  $<HTMLButtonElement>('harmony-reset').disabled = true;
   try {
     const fd = new FormData();
     fd.append('file', file);
     const res = await fetch(`${API}/upload`, { method: 'POST', body: fd });
-    if (!res.ok) throw new Error(`上传失败 ${res.status}`);
+    if (!res.ok) throw new Error(`上传失败（服务返回 ${res.status}）`);
     const { job } = await res.json() as { job: string };
     await poll(job);
   } catch (err) {
     setStatus(`失败：${err instanceof Error ? err.message : String(err)}`);
+    setProgress(0);
     $<HTMLButtonElement>('harmony-run').disabled = false;
+    $<HTMLButtonElement>('harmony-reset').disabled = false;
   }
 }
 
@@ -97,11 +151,24 @@ async function poll(job: string): Promise<void> {
     if (!res.ok) throw new Error(`查作业失败 ${res.status}`);
     const j = await res.json() as { state: string; stage?: number; total?: number; label?: string };
     const mins = ((Date.now() - startedAt) / 60000).toFixed(1);
-    if (j.state === 'analyzing') setStatus(`分析中：${j.label ?? ''}（${mins} 分钟）`);
-    else if (j.state === 'producing') setStatus(`制作中：${j.label ?? ''}（${mins} 分钟）`);
-    else if (j.state === 'awaiting') { setStatus('分析完成——请导演你的和声'); await showDirector(job); return; }
-    else if (j.state === 'done') { setStatus('制作完成——加载音轨'); await showResult(job); return; }
-    else if (j.state === 'failed') throw new Error('处理失败，请换一首歌试试');
+    const frac = (j.stage ?? 0) / (j.total ?? 4);
+    if (j.state === 'analyzing') {
+      setProgress(5 + frac * 45);
+      setStatus(`分析中：${j.label ?? ''}（已 ${mins} 分钟，通常 3–5 分钟）`);
+    } else if (j.state === 'producing') {
+      setProgress(50 + frac * 48);
+      setStatus(`制作中：${j.label ?? ''}（已 ${mins} 分钟）`);
+    } else if (j.state === 'awaiting') {
+      setProgress(50);
+      setStatus('分析完成 — 请在下方导演你的和声');
+      await showDirector(job);
+      return;
+    } else if (j.state === 'done') {
+      setProgress(100);
+      setStatus('制作完成 — 正在加载音轨');
+      await showResult(job);
+      return;
+    } else if (j.state === 'failed') throw new Error('处理失败，请换一首歌试试');
   }
 }
 
@@ -189,7 +256,9 @@ async function showDirector(job: string): Promise<void> {
 
 async function showResult(job: string): Promise<void> {
   $('harmony-result').hidden = false;
+  $('harmony-progress').hidden = true;
   $<HTMLButtonElement>('harmony-run').disabled = false;
+  $<HTMLButtonElement>('harmony-reset').disabled = false;
   player = new MultiTrackPlayer(audioCtx, renderTransport);
   const specs: TrackSpec[] = [
     { id: 'MIX', label: '总混音', url: `${API}/job/${job}/mix`, gain: 0.9 },
@@ -198,6 +267,7 @@ async function showResult(job: string): Promise<void> {
   await player.load(specs, (done, total) => setStatus(`加载音轨 ${done}/${total}…`));
   setStatus(`完成，${player.duration.toFixed(1)} 秒`);
   renderTracks();
+  renderDownloads(job);
   try {
     const res = await fetch(`${API}/job/${job}/plan`);
     if (res.ok) renderPlan((await res.json()) as PlanVoice[], player.duration);
@@ -205,9 +275,36 @@ async function showResult(job: string): Promise<void> {
   if (uiTimer === null) uiTimer = setInterval(renderTransport, 200);
 }
 
+/** 下载区：成品要能带走，不然只是个在线试听玩具 */
+function renderDownloads(job: string): void {
+  const box = $('harmony-downloads');
+  box.textContent = '';
+  const items: [string, string, string][] = [
+    ['mix', '⬇ 下载完整混音', '原曲 + 和声，可直接发出去'],
+    ['bgv', '⬇ 下载纯和声轨', '只有和声，方便自己混'],
+  ];
+  for (const [kind, label, hint] of items) {
+    const a = document.createElement('a');
+    a.className = 'hm-dl';
+    a.href = `${API}/job/${job}/${kind}`;
+    a.setAttribute('download', '');
+    const b = document.createElement('b');
+    b.textContent = label;
+    const s = document.createElement('small');
+    s.textContent = hint;
+    a.append(b, s);
+    box.append(a);
+  }
+}
+
 function renderTransport(): void {
   if (!player) return;
-  $('harmony-play').textContent = player.isPlaying ? '⏸ 暂停' : '▶ 播放';
+  const playBtn = $('harmony-play');
+  // 圆钮只放图标——塞文字会顶出圆外（全站惯例见 #play-btn）
+  playBtn.textContent = player.isPlaying ? '⏸' : '▶';
+  playBtn.title = player.isPlaying ? '暂停' : '播放';
+  playBtn.setAttribute('aria-label', playBtn.title);
+  playBtn.dataset.icon = player.isPlaying ? 'pause' : 'play';
   const pos = player.position;
   const dur = player.duration;
   $('harmony-time').textContent = `${fmt(pos)} / ${fmt(dur)}`;
