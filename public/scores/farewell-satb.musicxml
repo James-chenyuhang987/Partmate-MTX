@@ -20,7 +20,7 @@
         <time><beats>4</beats><beat-type>4</beat-type></time>
         <clef><sign>G</sign><line>2</line></clef>
       </attributes>
-      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="76"/></direction><direction placement="above"><sound tempo="76"/></direction>
+      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="76"/></direction>
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>4</duration><voice>1</voice><type>quarter</type>
@@ -105,7 +105,7 @@
         <time><beats>4</beats><beat-type>4</beat-type></time>
         <clef><sign>G</sign><line>2</line></clef>
       </attributes>
-      <direction placement="above"><sound tempo="76"/></direction>
+      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="76"/></direction>
       <note>
         <pitch><step>E</step><octave>4</octave></pitch>
         <duration>4</duration><voice>1</voice><type>quarter</type>
@@ -179,7 +179,7 @@
         <time><beats>4</beats><beat-type>4</beat-type></time>
         <clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>
       </attributes>
-      <direction placement="above"><sound tempo="76"/></direction>
+      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="76"/></direction>
       <note>
         <pitch><step>C</step><octave>4</octave></pitch>
         <duration>4</duration><voice>1</voice><type>quarter</type>
@@ -253,7 +253,7 @@
         <time><beats>4</beats><beat-type>4</beat-type></time>
         <clef><sign>F</sign><line>4</line></clef>
       </attributes>
-      <direction placement="above"><sound tempo="76"/></direction>
+      <direction placement="above"><direction-type><words>Andante</words></direction-type><sound tempo="76"/></direction>
       <note>
         <pitch><step>C</step><octave>3</octave></pitch>
         <duration>4</duration><voice>1</voice><type>quarter</type>
