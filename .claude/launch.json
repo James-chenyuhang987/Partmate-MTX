@@ -3,10 +3,14 @@
   "configurations": [
     {
       "name": "partmate-dev",
-      "runtimeExecutable": "npm",
+      // 走登录 shell 而不是直接调 npm：有些机器（本仓库的开发机就是）把 nvm
+      // 做成懒加载，非交互 shell 里 `npm` 会报 _lazy_load_nvm not found。
+      // -l 让 shell 读用户自己的 profile，nvm 正常初始化；同时不写死任何绝对
+      // 路径，换机器也不用改。
+      "runtimeExecutable": "/bin/sh",
       "runtimeArgs": [
-        "run",
-        "dev"
+        "-lc",
+        "npm run dev"
       ],
       "port": 5173
     }

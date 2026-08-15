@@ -120,7 +120,7 @@
           <div class="ptop-piece">
             <span class="ptop-note">♪</span>
             <b id="task-title">还没有加载曲目</b>
-            <span id="task-meta">加载示例，或导入 MusicXML / 扫描纸谱</span>
+            <span id="task-meta">加载《送别》示例，或导入 MusicXML / 扫描纸谱</span>
           </div>
         </div>
         <div class="stepper" id="stepper">
@@ -189,7 +189,7 @@
               <label class="scan-label" title="导入 MusicXML（.xml / .musicxml / .mxl）">
                 导入 MusicXML <input type="file" id="file-input" accept=".xml,.musicxml,.mxl" hidden />
               </label>
-              <button id="sample-btn">加载示例曲目</button>
+              <button id="sample-btn" title="送别（李叔同 词 / Ordway 曲）SATB 四声部练习版，前 4 小节">加载《送别》</button>
               <label class="scan-label" title="拍照或 PDF 扫描谱 → OMR 识别为 MusicXML（识别结果必须人工校对）">
                 扫描导入 <input type="file" id="scan-input" accept=".pdf,.png,.jpg,.jpeg" hidden />
               </label>
@@ -448,7 +448,7 @@
           <div class="ptop-piece">
             <span class="ptop-note">♫</span>
             <b>和声工坊</b>
-            <span>给一条主唱干声自动配三声部和声</span>
+            <span>上传整首歌，AI 自动配和声</span>
           </div>
         </div>
       </header>
@@ -467,14 +467,21 @@
           <p id="harmony-service" class="warn-hint" hidden></p>
 
           <div class="card">
-            <h2>输入</h2>
-            <div class="row">
-              <label class="scan-label" title="整首歌即可，自动分离人声；调性、和弦、段落全自动检测">
-                选择歌曲 <input type="file" id="harmony-file" accept="audio/*" hidden />
-              </label>
-              <button id="harmony-run" class="primary">开始分析</button>
-              <span id="harmony-status"></span>
+            <div id="harmony-drop" class="hm-drop" tabindex="0" role="button"
+                 aria-label="选择或拖入音频文件">
+              <b>点击选择</b> 或把音频拖到这里
+              <small>整首歌即可，自动分离人声 · mp3 / flac / wav / m4a · 上限 60MB</small>
+              <input type="file" id="harmony-file" accept="audio/*" hidden />
             </div>
+            <div id="harmony-picked" class="hm-picked" hidden>
+              <span class="hm-filename" id="harmony-filename"></span>
+              <button id="harmony-reset" class="ghost">换一首</button>
+              <button id="harmony-run" class="primary">开始分析</button>
+            </div>
+            <div id="harmony-progress" class="hm-progress" hidden>
+              <div class="hm-bar"><i id="harmony-bar"></i></div>
+            </div>
+            <p id="harmony-status" class="hm-status"></p>
           </div>
 
           <div class="card" id="harmony-direct" hidden>
@@ -491,12 +498,13 @@
             <h2>多轨试听</h2>
             <div class="transport">
               <button id="harmony-stop" class="round" title="停止并回到开头">⏹</button>
-              <button id="harmony-play" class="round round-lg primary">▶ 播放</button>
+              <button id="harmony-play" class="round round-lg primary" title="播放" aria-label="播放">▶</button>
               <span id="harmony-time" class="hm-time">0:00 / 0:00</span>
             </div>
             <input type="range" id="harmony-seek" min="0" max="1000" value="0" class="hm-seek" />
             <div id="harmony-tracks"></div>
             <p class="hint">M = 静音这一轨，S = 只听这一轨。多轨共用一个时钟起播，声部之间不会漂移。</p>
+            <div id="harmony-downloads" class="hm-downloads"></div>
             <h3>声部编排</h3>
             <div id="harmony-plan" hidden></div>
           </div>
